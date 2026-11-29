@@ -16,14 +16,170 @@ namespace StylizedCharacters
             internal Vector3 LocalTip;
             internal int Parent = -1, Root;
             internal int ChainDepth = 1;
+            internal int DepthFromRoot;
             internal float Reach;
+            internal bool Degenerate;
+            internal bool IsHair;
+            internal bool IsSkirt;
             internal Matrix4x4 OldParent, NewParent, Frame;
             internal Vector3 OldPosition, NewPosition, OldScale, NewScale;
             internal Vector3 Tip, Velocity;
             internal Quaternion Previous, Solved, Displayed;
             internal Contact[] Contacts;
+            internal float[] ContactMarginScale;
+            internal PlaneContact[] Planes;
+            internal RadialLimit Radial;
+            internal float MinRadialRadius;
+            internal float FrontSectorWeight;
+            internal sbyte LiftLegSide;
+            internal Vector3 RestLocalRadialDir;
             internal readonly List<(Joint joint, Vector3 separation)> Neighbors = new();
             internal Vector3 DisplayedTip => Spring.transform.TransformPoint(LocalTip);
+        }
+
+        /// <summary>
+        /// Bone-parented planar limit (KawaiiPhysics PlanarLimit pattern).
+        /// Strictly prevents front bangs from penetrating the face/eyes and back hair/capes from slicing through the torso.
+        /// </summary>
+        internal sealed class PlaneContact
+        {
+            private readonly Transform _owner;
+            private readonly Vector3 _localPoint;
+            private readonly Vector3 _localNormal;
+            private Matrix4x4 _previous, _current, _frame;
+
+            internal PlaneContact(Transform owner, Vector3 localPoint, Vector3 localNormal)
+            {
+                _owner = owner;
+                _localPoint = localPoint;
+                _localNormal = localNormal.normalized;
+            }
+
+            internal void Capture(bool reset)
+            {
+                if (_owner == null) return;
+                _previous = reset ? _owner.localToWorldMatrix : _current;
+                _current = _owner.localToWorldMatrix;
+            }
+
+            internal void Sample(float fraction)
+            {
+                if (_owner == null) return;
+                _frame = Blend(_previous, _current, fraction);
+            }
+
+            internal Vector3 Push(Vector3 point, float radius)
+            {
+                if (_owner == null) return Vector3.zero;
+                var origin = _frame.MultiplyPoint3x4(_localPoint);
+                var normal = _frame.MultiplyVector(_localNormal);
+                float nLen = normal.magnitude;
+                if (nLen <= 1e-6f) return Vector3.zero;
+                normal /= nLen;
+                float signed = Vector3.Dot(point - origin, normal);
+                float depth = radius - signed;
+                return depth > 0f ? normal * depth : Vector3.zero;
+            }
+        }
+
+        internal sealed class RadialLimit
+        {
+            private readonly Transform _anchor;
+            private readonly Vector3 _localUp;
+            private Matrix4x4 _previous, _current, _frame, _inverse;
+
+            internal RadialLimit(Transform anchor, Vector3 worldUp)
+            {
+                _anchor = anchor;
+                var up = anchor != null ? anchor.InverseTransformDirection(worldUp) : Vector3.up;
+                _localUp = up.sqrMagnitude > 1e-6f ? up.normalized : Vector3.up;
+            }
+
+            internal void Capture(bool reset)
+            {
+                if (_anchor == null) return;
+                var matrix = _anchor.localToWorldMatrix;
+                _previous = reset ? matrix : _current;
+                _current = matrix;
+            }
+
+            internal void Sample(float fraction)
+            {
+                if (_anchor == null) return;
+                _frame = Blend(_previous, _current, fraction);
+                _inverse = _frame.inverse;
+            }
+
+            internal Vector3 PushOutward(Vector3 worldPoint, float minHorizontalRadius)
+            {
+                if (_anchor == null) return Vector3.zero;
+                var radial = _inverse.MultiplyPoint3x4(worldPoint);
+                radial -= _localUp * Vector3.Dot(radial, _localUp);
+                float distance = radial.magnitude;
+                return distance > 1e-5f && distance < minHorizontalRadius
+                    ? _frame.MultiplyVector(radial * ((minHorizontalRadius - distance) / distance))
+                    : Vector3.zero;
+            }
+
+            internal Vector3 OutwardDirection(Vector3 worldPoint)
+            {
+                if (_anchor == null) return Vector3.forward;
+                var radial = _inverse.MultiplyPoint3x4(worldPoint);
+                radial -= _localUp * Vector3.Dot(radial, _localUp);
+                var outward = _frame.MultiplyVector(radial).normalized;
+                return outward == Vector3.zero ? Vector3.forward : outward;
+            }
+        }
+
+        internal sealed class SkirtLiftDriver
+        {
+            private readonly Transform _hips, _leftThigh, _rightThigh;
+            private readonly Transform _leftChild, _rightChild;
+            private readonly Vector3 _hipsForwardLocal, _hipsDownLocal;
+            private readonly float _leftRestAngle, _rightRestAngle;
+
+            internal float LeftLift01 { get; private set; }
+            internal float RightLift01 { get; private set; }
+            internal Vector3 HipsForward { get; private set; }
+            internal Vector3 HipsUp { get; private set; }
+
+            internal SkirtLiftDriver(Transform hips, Transform leftThigh, Transform rightThigh)
+            {
+                _hips = hips;
+                _leftThigh = leftThigh;
+                _rightThigh = rightThigh;
+                _leftChild = leftThigh.childCount > 0 ? leftThigh.GetChild(0) : null;
+                _rightChild = rightThigh.childCount > 0 ? rightThigh.GetChild(0) : null;
+                var animator = hips.GetComponentInParent<Animator>();
+                var character = animator ? animator.transform : hips;
+                _hipsForwardLocal = hips.InverseTransformDirection(character.forward).normalized;
+                _hipsDownLocal = hips.InverseTransformDirection(-character.up).normalized;
+                _leftRestAngle = ForwardAngle(leftThigh, _leftChild);
+                _rightRestAngle = ForwardAngle(rightThigh, _rightChild);
+            }
+
+            internal void Sample()
+            {
+                HipsForward = _hips.TransformDirection(_hipsForwardLocal);
+                HipsUp = _hips.TransformDirection(-_hipsDownLocal);
+                LeftLift01 = Lift(_leftThigh, _leftChild, _leftRestAngle);
+                RightLift01 = Lift(_rightThigh, _rightChild, _rightRestAngle);
+            }
+
+            private float ForwardAngle(Transform thigh, Transform child)
+            {
+                var direction = child != null ? child.position - thigh.position : -thigh.up;
+                var local = _hips.InverseTransformDirection(direction).normalized;
+                // Project into the sagittal plane so opening the leg sideways does not lift the skirt.
+                return Mathf.Atan2(Vector3.Dot(local, _hipsForwardLocal), Vector3.Dot(local, _hipsDownLocal)) * Mathf.Rad2Deg;
+            }
+
+            private float Lift(Transform thigh, Transform child, float restAngle)
+            {
+                if (thigh == null) return 0f;
+                float degrees = Mathf.Clamp(Mathf.DeltaAngle(restAngle, ForwardAngle(thigh, child)), 0f, 55f);
+                return Mathf.Clamp01((degrees - 4f) / 38f);
+            }
         }
 
         internal sealed class Contact
@@ -56,7 +212,30 @@ namespace StylizedCharacters
                 _inverse = _frame.inverse;
             }
 
-            internal Vector3 Push(Vector3 point, float radius, Vector3 fallback)
+            /// <summary>
+            /// Measures signed rest-pose distance (in collider local units) so joints authored right against the face/chest
+            /// never fight their own collider at idle (eliminates perpetual idle micro-jitter!).
+            /// </summary>
+            internal float CalibrateScale(Vector3 restPoint, float boneRadius, float minFloor = 0.45f)
+            {
+                if (!_active || _radius <= 1e-5f) return 1f;
+                var local = _inverse.MultiplyPoint3x4(restPoint);
+                var center = new Vector3(0, Mathf.Clamp(local.y, 0, _height), 0);
+                var offset = local - center;
+                float distance = offset.magnitude;
+                var normal = distance > 1e-5f ? offset / distance : Vector3.right;
+                float metersPerUnit = _frame.MultiplyVector(normal).magnitude;
+                if (metersPerUnit <= 1e-6f) return 1f;
+                float boneLocalRadius = boneRadius / metersPerUnit;
+                float totalRequired = _radius + boneLocalRadius;
+                if (distance >= totalRequired) return 1f;
+                // Authored rest pose sits closer than the generic collider radius: smoothly trim only this pair's margin
+                // to rest distance minus a tiny 1.5mm buffer so it glides cleanly without jittering at rest!
+                float allowed = Mathf.Max(_radius * minFloor, distance - boneLocalRadius - (0.0015f / metersPerUnit));
+                return Mathf.Clamp(allowed / _radius, minFloor, 1f);
+            }
+
+            internal Vector3 Push(Vector3 point, float radius, Vector3 fallback, float radiusScale = 1f)
             {
                 if (!_active) return Vector3.zero;
                 var local = _inverse.MultiplyPoint3x4(point);
@@ -67,19 +246,54 @@ namespace StylizedCharacters
                 if (normal == Vector3.zero) normal = Vector3.right;
                 var outward = _frame.MultiplyVector(normal);
                 float metersPerUnit = outward.magnitude;
-                float depth = (_radius - distance) * metersPerUnit + radius;
+                float effectiveRadius = _radius * radiusScale;
+                float depth = (effectiveRadius - distance) * metersPerUnit + radius;
                 return depth > 0 && metersPerUnit > 1e-6f ? outward * (depth / metersPerUnit) : Vector3.zero;
             }
         }
 
         private readonly List<Joint> _joints;
         private readonly List<Contact> _contacts;
+        private readonly List<PlaneContact> _planes;
+        private readonly List<RadialLimit> _radials;
+        private readonly SkirtLiftDriver _skirtLift;
         private float _accumulator, _age;
 
-        internal SecondaryMotionSolver(List<Joint> joints, List<Contact> contacts)
+        internal SecondaryMotionSolver(List<Joint> joints, List<Contact> contacts, List<PlaneContact> planes = null,
+            List<RadialLimit> radials = null, SkirtLiftDriver skirtLift = null)
         {
             _joints = joints;
             _contacts = contacts;
+            _planes = planes ?? new List<PlaneContact>(0);
+            _radials = radials ?? new List<RadialLimit>(0);
+            _skirtLift = skirtLift;
+            CalibrateRestPose();
+        }
+
+        private void CalibrateRestPose()
+        {
+            foreach (var contact in _contacts)
+            {
+                contact.Capture(true);
+                contact.Sample(1f);
+            }
+            foreach (var plane in _planes)
+            {
+                plane.Capture(true);
+                plane.Sample(1f);
+            }
+            foreach (var joint in _joints)
+            {
+                var bone = joint.Spring.transform;
+                float worldLen = Vector3.Distance(bone.position, joint.DisplayedTip);
+                // Tiny dummy/zero-length bones (< 1.2cm) amplify sub-millimetre corrections into huge jitter rotations.
+                joint.Degenerate = worldLen < 0.012f;
+                joint.ContactMarginScale = new float[joint.Contacts.Length];
+                var restTip = joint.DisplayedTip;
+                float floor = joint.IsSkirt ? 0.78f : 0.45f;
+                for (int i = 0; i < joint.Contacts.Length; i++)
+                    joint.ContactMarginScale[i] = joint.Contacts[i].CalibrateScale(restTip, joint.Spring.radius, floor);
+            }
         }
 
         internal void Reset(bool preservePose)
@@ -114,18 +328,30 @@ namespace StylizedCharacters
                 _accumulator = Mathf.Max(0, _accumulator - step);
             }
 
-            // Interpolate the local spring rotations, then project them against this render pose.
-            foreach (var contact in _contacts) contact.Sample(1);
+            // Interpolate the local spring rotations, then project them cleanly against this render pose.
+            Sample(1f);
             float alpha = _accumulator / step;
             float renderWeight = fadeSeconds > 0 ? Mathf.Clamp01((_age + _accumulator) / fadeSeconds) : 1f;
+            float displaySmooth = 1f - Mathf.Exp(-28f * Mathf.Max(0.001f, elapsed));
             foreach (var joint in _joints)
             {
                 var bone = joint.Spring.transform;
+                if (joint.Degenerate)
+                {
+                    joint.Displayed = Quaternion.identity;
+                    bone.localRotation = joint.Rest;
+                    joint.Spring.SetExternalPoseTip(joint.DisplayedTip);
+                    continue;
+                }
                 var parent = bone.parent ? bone.parent.localToWorldMatrix : Matrix4x4.identity;
                 var restFrame = parent * Matrix4x4.TRS(bone.localPosition, joint.Rest, Vector3.one);
                 var rotation = Quaternion.Slerp(joint.Previous, joint.Solved, alpha);
-                joint.Displayed = Constrain(joint, restFrame, Vector3.Scale(bone.localScale, joint.LocalTip),
-                    rotation, joint.Displayed, elapsed, iterations, renderWeight);
+                var constrained = Constrain(joint, restFrame, Vector3.Scale(bone.localScale, joint.LocalTip),
+                    rotation, joint.Displayed, elapsed, iterations, renderWeight, out _);
+                // Soft low-pass filter on displayed pose prevents sub-pixel contact chatter from jittering the mesh!
+                float angleDelta = Quaternion.Angle(joint.Displayed, constrained);
+                if (angleDelta > 0.03f || joint.Velocity.sqrMagnitude > 1e-7f)
+                    joint.Displayed = Quaternion.Slerp(joint.Displayed, constrained, angleDelta > 2.0f ? 1f : displaySmooth);
                 bone.localRotation = joint.Rest * joint.Displayed;
                 joint.Spring.SetExternalPoseTip(joint.DisplayedTip);
             }
@@ -134,6 +360,8 @@ namespace StylizedCharacters
         private void Capture(bool reset)
         {
             foreach (var contact in _contacts) contact.Capture(reset);
+            foreach (var plane in _planes) plane.Capture(reset);
+            foreach (var radial in _radials) radial.Capture(reset);
             foreach (var joint in _joints)
             {
                 var bone = joint.Spring.transform;
@@ -147,14 +375,30 @@ namespace StylizedCharacters
             }
         }
 
-        private void Simulate(float step, float fraction, int iterations, Vector3 gravity, float weight)
+        private void Sample(float fraction)
         {
             foreach (var contact in _contacts) contact.Sample(fraction);
+            foreach (var plane in _planes) plane.Sample(fraction);
+            foreach (var radial in _radials) radial.Sample(fraction);
+            _skirtLift?.Sample();
+        }
+
+        private void Simulate(float step, float fraction, int iterations, Vector3 gravity, float weight)
+        {
+            Sample(fraction);
             foreach (var joint in _joints)
             {
                 var parent = joint.Parent >= 0 ? _joints[joint.Parent].Frame : Blend(joint.OldParent, joint.NewParent, fraction);
                 var position = Vector3.LerpUnclamped(joint.OldPosition, joint.NewPosition, fraction);
                 var scale = Vector3.LerpUnclamped(joint.OldScale, joint.NewScale, fraction);
+                if (joint.Degenerate)
+                {
+                    joint.Previous = joint.Solved = Quaternion.identity;
+                    joint.Frame = parent * Matrix4x4.TRS(position, joint.Rest, scale);
+                    joint.Tip = joint.Frame.MultiplyPoint3x4(joint.LocalTip);
+                    joint.Velocity = Vector3.zero;
+                    continue;
+                }
                 var tip = Vector3.Scale(scale, joint.LocalTip);
                 var unscaledFrame = parent * Matrix4x4.TRS(position, joint.Rest, Vector3.one);
                 var carried = unscaledFrame.MultiplyPoint3x4(joint.Solved * tip);
@@ -162,9 +406,12 @@ namespace StylizedCharacters
                 var spring = joint.Settings;
                 float travel = spring.travelSpeed * step;
                 float retention = Mathf.Pow(1 - spring.dampingAt60Hz, step * 60f);
-                var inertial = Vector3.ClampMagnitude(joint.Tip - carried, travel) * spring.inertia;
+                // KawaiiPhysics WorldDamping: softly damp sudden root-space displacement impulses so turns stay smooth & weighty.
+                var rawInertial = joint.Tip - carried;
+                var inertial = Vector3.ClampMagnitude(rawInertial * 0.72f, travel) * spring.inertia;
                 var forces = (gravity * weight + spring.stiffness * (restTip - carried)) * (step * step);
                 var predicted = carried + Vector3.ClampMagnitude(joint.Velocity * retention + inertial * weight + forces, travel);
+                float neighborPull = joint.IsHair ? 0.14f : 0.16f;
                 foreach (var (neighbor, separation) in joint.Neighbors)
                 {
                     var root = _joints[joint.Root];
@@ -172,51 +419,122 @@ namespace StylizedCharacters
                     var offset = predicted - neighbor.Tip;
                     float distance = offset.magnitude;
                     if (distance > 1e-5f)
-                        predicted -= offset * (.4f * (distance - Mathf.Clamp(distance, spacing * .78f, spacing * 1.22f)) / distance) * weight;
+                        predicted -= offset * (neighborPull * (distance - Mathf.Clamp(distance, spacing * .74f, spacing * 1.28f)) / distance) * weight;
+                }
+                if (joint.IsSkirt && joint.FrontSectorWeight > 0.01f && _skirtLift != null)
+                {
+                    float lift = joint.LiftLegSide > 0 ? _skirtLift.LeftLift01
+                        : joint.LiftLegSide < 0 ? _skirtLift.RightLift01
+                        : Mathf.Max(_skirtLift.LeftLift01, _skirtLift.RightLift01);
+                    if (lift > 0.001f)
+                    {
+                        var outward = joint.Radial != null ? joint.Radial.OutwardDirection(restTip) : _skirtLift.HipsForward;
+                        predicted += (outward * 0.88f + _skirtLift.HipsUp * 0.24f) *
+                            (lift * joint.FrontSectorWeight * 0.042f * weight);
+                    }
                 }
                 var aim = Aim(unscaledFrame.inverse, tip, predicted, joint.Solved);
                 joint.Previous = joint.Solved;
-                joint.Solved = Constrain(joint, unscaledFrame, tip, aim, joint.Solved, step, iterations, weight);
+                joint.Solved = Constrain(joint, unscaledFrame, tip, aim, joint.Solved, step, iterations, weight, out var contactNormal);
                 joint.Frame = parent * Matrix4x4.TRS(position, joint.Rest * joint.Solved, scale);
                 joint.Tip = joint.Frame.MultiplyPoint3x4(joint.LocalTip);
-                joint.Velocity = Quaternion.Angle(aim, joint.Solved) > .25f
-                    ? Vector3.zero : Vector3.ClampMagnitude(joint.Tip - carried, travel);
+                var vel = Vector3.ClampMagnitude(joint.Tip - carried, travel);
+                if (contactNormal.sqrMagnitude > 1e-6f)
+                {
+                    // Smooth surface sliding (like Genshin / WuWa / Magica Cloth): remove only inward velocity, keep soft tangent glide!
+                    float vn = Vector3.Dot(vel, contactNormal);
+                    if (vn < 0f) vel -= contactNormal * vn;
+                    vel *= 0.80f;
+                }
+                joint.Velocity = vel;
             }
         }
 
         private static Quaternion Constrain(Joint joint, Matrix4x4 frame, Vector3 localTip, Quaternion aim,
-            Quaternion previous, float elapsed, int iterations, float weight)
+            Quaternion previous, float elapsed, int iterations, float weight, out Vector3 contactNormal)
         {
+            contactNormal = Vector3.zero;
             var inverse = frame.inverse;
-            float maxTurn = Mathf.Min(12f, joint.Settings.angularSpeed * elapsed);
+            float maxTurn = Mathf.Min(6.5f, joint.Settings.angularSpeed * elapsed);
             // Each joint can move the tips of every segment downstream. Share the
             // displacement allowance across the chain to bound that combined motion.
             if (joint.Reach > 1e-5f)
                 maxTurn = Mathf.Min(maxTurn, Mathf.Rad2Deg * joint.Settings.travelSpeed * elapsed / joint.Reach);
             float swing = joint.Settings.swingDegrees;
-            Quaternion Limit(Quaternion target) => Quaternion.RotateTowards(previous,
-                Quaternion.RotateTowards(Quaternion.identity, target, swing), maxTurn);
-            var rotation = Limit(aim);
+            // Free inertial motion obeys the calm swing cap; active body-collider push-outs get extra angular headroom
+            // (KawaiiPhysics pattern) so front skirts glide smoothly over kicking thighs during running instead of clipping!
+            float collisionSwing = joint.IsSkirt ? Mathf.Max(swing * 2.15f, 54f) : Mathf.Max(swing * 1.25f, swing + 6f);
+            Quaternion Limit(Quaternion target, float swingLimit) => Quaternion.RotateTowards(previous,
+                Quaternion.RotateTowards(Quaternion.identity, target, swingLimit), maxTurn);
+            var rotation = Limit(aim, swing);
             var tip = frame.MultiplyPoint3x4(rotation * localTip);
             var fallback = frame.MultiplyVector(Vector3.right);
             var best = rotation;
             float bestDepth = float.PositiveInfinity;
             for (int i = 0; i <= iterations; i++)
             {
-                var push = Vector3.zero;
-                foreach (var contact in joint.Contacts)
+                // Accumulate simultaneous pushes from overlapping body colliders (chest + shoulder + arm)
+                // instead of ping-ponging between one collider and another at 60-120Hz!
+                var pushSum = Vector3.zero;
+                float maxSingleSq = 0f;
+                int hits = 0;
+                for (int c = 0; c < joint.Contacts.Length; c++)
                 {
-                    var correction = contact.Push(tip, joint.Spring.radius, fallback);
-                    if (correction.sqrMagnitude > push.sqrMagnitude) push = correction;
+                    float marginScale = joint.ContactMarginScale != null && c < joint.ContactMarginScale.Length
+                        ? joint.ContactMarginScale[c] : 1f;
+                    var correction = joint.Contacts[c].Push(tip, joint.Spring.radius, fallback, marginScale);
+                    float sq = correction.sqrMagnitude;
+                    if (sq > 1e-10f)
+                    {
+                        pushSum += correction;
+                        if (sq > maxSingleSq) maxSingleSq = sq;
+                        hits++;
+                    }
                 }
-                float depth = push.sqrMagnitude;
+                // KawaiiPhysics planar limits (Face barrier for front bangs; torso barrier for back hair/capes)
+                if (joint.Planes != null)
+                {
+                    for (int p = 0; p < joint.Planes.Length; p++)
+                    {
+                        var correction = joint.Planes[p].Push(tip, joint.Spring.radius * 0.5f);
+                        float sq = correction.sqrMagnitude;
+                        if (sq > 1e-10f)
+                        {
+                            pushSum += correction;
+                            if (sq > maxSingleSq) maxSingleSq = sq;
+                            hits++;
+                        }
+                    }
+                }
+                if (joint.Radial != null && joint.MinRadialRadius > 1e-4f)
+                {
+                    var radialPush = joint.Radial.PushOutward(tip, joint.MinRadialRadius);
+                    float sq = radialPush.sqrMagnitude;
+                    if (sq > 1e-10f)
+                    {
+                        pushSum += radialPush;
+                        if (sq > maxSingleSq) maxSingleSq = sq;
+                        hits++;
+                    }
+                }
+                float depth = maxSingleSq;
                 if (depth < bestDepth)
                 {
                     best = rotation;
                     bestDepth = depth;
                 }
-                if (depth < 1e-10f || weight <= 0) break;
-                rotation = Limit(Aim(inverse, localTip, tip + push * (1.2f * weight), rotation));
+                if (hits == 0 || depth < 1e-10f || weight <= 0) break;
+                float maxPushLen = Mathf.Sqrt(maxSingleSq) * 1.04f;
+                var blendedPush = Vector3.ClampMagnitude(pushSum, maxPushLen);
+                if (joint.IsSkirt && joint.Radial != null)
+                {
+                    float redirectedUp = Mathf.Max(0f, blendedPush.y) * 0.22f;
+                    blendedPush += (joint.Radial.OutwardDirection(tip) - Vector3.up) * redirectedUp;
+                }
+                if (contactNormal.sqrMagnitude < 1e-6f && blendedPush.sqrMagnitude > 1e-10f)
+                    contactNormal = blendedPush.normalized;
+                // Damped 0.88x projection with collision swing headroom cleanly clears kicking thighs with zero bounce!
+                rotation = Limit(Aim(inverse, localTip, tip + blendedPush * (0.88f * weight), rotation), collisionSwing);
                 tip = frame.MultiplyPoint3x4(rotation * localTip);
             }
             return best;

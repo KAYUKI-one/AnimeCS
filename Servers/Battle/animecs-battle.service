@@ -1,0 +1,21 @@
+[Unit]
+Description=AnimeCS battle authority
+Wants=network-online.target
+After=network-online.target animecs-data.service
+
+[Service]
+DynamicUser=yes
+StateDirectory=animecs-battle
+WorkingDirectory=/var/lib/animecs-battle
+Environment=HOME=/var/lib/animecs-battle
+Environment=ANIMECS_BATTLE_STATE_DIR=/var/lib/animecs-battle/results
+EnvironmentFile=/etc/animecs/animecs.env
+EnvironmentFile=-/etc/animecs/battle.env
+ExecStart=/bin/bash /opt/animecs/services/Battle/run-battle.sh
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

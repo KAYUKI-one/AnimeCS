@@ -127,7 +127,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _HairSpecTex:
-        m_Texture: {fileID: 2800000, guid: 3f5dddc279d1de24fb9359c5052a59a0, type: 3}
+        m_Texture: {fileID: 2800000, guid: 7ac396ac3b94b2740adeb2b0e514f514, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _IndirSpecCubemap:
@@ -293,7 +293,7 @@ Material:
     - _AlphaOutter: 0.26
     - _AlphaToMask: 0
     - _AnisotropicOffset: 0
-    - _AnisotropicSlide: 0.14
+    - _AnisotropicSlide: 0.008
     - _Anisotropy2MatCap: 0
     - _Anisotropy2MatCap2nd: 0
     - _Anisotropy2Reflection: 1
@@ -338,7 +338,7 @@ Material:
     - _BlendOpAlpha: 0
     - _BlendOpAlphaFA: 4
     - _BlendOpFA: 4
-    - _BlinnPhongPow: 5
+    - _BlinnPhongPow: 6.5
     - _Bump2ndMap_UVMode: 0
     - _Bump2ndScale: 1
     - _BumpScale: 0.45
@@ -440,10 +440,10 @@ Material:
     - _IDMaskPrior7: 0
     - _IDMaskPrior8: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.4
+    - _IndirDiffIntensity: 0.35
     - _IndirDiffUpDirSH: 0.08
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.16
+    - _IndirSpecIntensity: 0.14
     - _Invisible: 0
     - _LightMaxLimit: 1.15
     - _LightMinLimit: 0.29
@@ -517,11 +517,11 @@ Material:
     - _OutlineBlendOpAlpha: 0
     - _OutlineBlendOpAlphaFA: 4
     - _OutlineBlendOpFA: 4
-    - _OutlineClampScale: 0.62
+    - _OutlineClampScale: 0.65
     - _OutlineColorMask: 15
     - _OutlineCull: 1
     - _OutlineDeleteMesh: 0
-    - _OutlineDirectLightingOffset: -0.2
+    - _OutlineDirectLightingOffset: 0.48
     - _OutlineDisableInVR: 0
     - _OutlineDstBlend: 0
     - _OutlineDstBlendAlpha: 10
@@ -609,16 +609,16 @@ Material:
     - _ShadowMainStrength: 1
     - _ShadowMaskType: 0
     - _ShadowNormalStrength: 1
-    - _ShadowOffset: 0.43
+    - _ShadowOffset: 0.38
     - _ShadowPostAO: 0
     - _ShadowReceive: 0.65
-    - _ShadowSmoothNdotL: 0.38
+    - _ShadowSmoothNdotL: 0.14
     - _ShadowSmoothScene: 0.16
     - _ShadowStrength: 0.82
     - _ShadowStrengthMaskLOD: 0
     - _ShiftBackfaceUV: 0
-    - _Smoothness: 0.22
-    - _SpecMinimum: 0.12
+    - _Smoothness: 0.2
+    - _SpecMinimum: 0.055
     - _SpecularBlur: 0.3
     - _SpecularBorder: 0.5
     - _SpecularNormalStrength: 1
@@ -756,8 +756,8 @@ Material:
     - _MatCap2ndColor: {r: 1, g: 1, b: 1, a: 1}
     - _MatCapBlendUV1: {r: 0, g: 0, b: 0, a: 0}
     - _MatCapColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OutlineColor: {r: 0.25664365, g: 0.20012869, b: 0.3378223, a: 0.92}
-    - _OutlineDirectLightingColor: {r: 1, g: 0.98, b: 1, a: 0.38}
+    - _OutlineColor: {r: 0.22164679, g: 0.17283842, b: 0.29175562, a: 0.68}
+    - _OutlineDirectLightingColor: {r: 0.42, g: 0.4, b: 0.44, a: 0.32}
     - _OutlineLitColor: {r: 1, g: 0.19999996, b: 0, a: 0}
     - _OutlinePunctualLightingColor: {r: 1, g: 1, b: 1, a: 0.5}
     - _OutlineTexHSVG: {r: 0, g: 1, b: 1, a: 2}
@@ -775,7 +775,7 @@ Material:
     - _ShadowAOShift2: {r: 1, g: 0, b: 1, a: 0}
     - _ShadowBorderColor: {r: 0.95, g: 0.81, b: 0.79, a: 1}
     - _ShadowColor: {r: 0.66, g: 0.62, b: 0.76, a: 1}
-    - _SpecColor: {r: 0.95, g: 0.88, b: 1.08, a: 1}
+    - _SpecColor: {r: 0.46, g: 0.41, b: 0.56, a: 1}
     - _e2ga0: {r: 1, g: 0, b: 0, a: 0}
     - _e2ga1: {r: 1, g: 0, b: 0, a: 1}
     - _e2ga2: {r: 1, g: 0, b: 0, a: 0}

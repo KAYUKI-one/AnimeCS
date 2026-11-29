@@ -157,12 +157,12 @@ struct DeferredLightingOutput
     float3 specularLighting;
 };
 
-void InitializeDispatchThreadIdFromTileList(uint groupId, uint2 gThreadId, out uint2 tileCoord, out uint2 dThreadId)
+void InitializeDispatchThreadIdFromTileList(uint2 groupId, uint2 gThreadId, out uint2 tileCoord, out uint2 dThreadId)
 {
-    uint  encodedTileIndex = g_TileList[_ShadingModelIndex * _TilesNum.x * _TilesNum.y + (groupId / 4)];
+    uint encodedTileIndex = g_TileList[_ShadingModelIndex * _TilesNum.x * _TilesNum.y + groupId.x];
     tileCoord = DecodeTileIndex(encodedTileIndex);
     dThreadId = tileCoord * DEFERRED_LIGHTING_TILE_SIZE
-              + uint2(groupId & 1, (groupId >> 1) & 1) * DEFERRED_LIGHTING_GROUP_SIZE
+              + uint2(groupId.y & 1, (groupId.y >> 1) & 1) * DEFERRED_LIGHTING_GROUP_SIZE
               + gThreadId;
 }
 
@@ -233,13 +233,9 @@ void DeferredClassifyTiles(uint3 dispatchThreadId : SV_DispatchThreadID, uint gr
         if (gs_ShadingModelFlags[groupIndex] > 0)
         {
 
-            uint tileOffset = 0;
-            uint prevGroupCnt;
-            // We are filling up an indirect argument buffer for DispatchIndirect.
-            // The buffer contains {groupCntX, groupCntY, groupCntZ} = {groupCnt, 0, 0}.
-            // Current thread contorls 4 pixels.
-            InterlockedAdd(g_DispatchIndirectBuffer[groupIndex * 3], 4, prevGroupCnt);
-            tileOffset = prevGroupCnt / 4; // 4x 8x8 groups per a 16x16 tile
+            uint tileOffset;
+            // DispatchIndirect uses {tileCount, 4, 1}: four 8x8 groups per 16x16 tile.
+            InterlockedAdd(g_DispatchIndirectBuffer[groupIndex * 3], 1, tileOffset);
             g_TileList[groupIndex * tilesNum + tileOffset] = EncodeTileIndex(tileID.xy);
         }
 
@@ -699,11 +695,13 @@ DeferredLightingOutput DeferredShading(PositionInputs posInput, ShadingData shad
 
 
 [numthreads(DEFERRED_LIGHTING_GROUP_SIZE, DEFERRED_LIGHTING_GROUP_SIZE, 1)]
-void DEFERRED_COMPUTE_ENTRY(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint groupId : SV_GroupID)
+void DEFERRED_COMPUTE_ENTRY(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 {
     uint2 coordSS;
     uint2 tileCoord;
-    InitializeDispatchThreadIdFromTileList(groupId, groupThreadId, tileCoord, coordSS);
+    InitializeDispatchThreadIdFromTileList(groupId.xy, groupThreadId, tileCoord, coordSS);
+    if (coordSS.x >= (uint)_ScreenSize.x || coordSS.y >= (uint)_ScreenSize.y)
+        return;
 
     // (0) Check valid first.
     // Reject the sky/background

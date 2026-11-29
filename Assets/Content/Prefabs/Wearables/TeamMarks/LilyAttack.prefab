@@ -85,10 +85,6 @@ PrefabInstance:
       value: LilyTeamPatch
       objectReference: {fileID: 0}
     - target: {fileID: 1334912126183968567, guid: 97cff7841a3efa1478b2c421f5fe56b3, type: 3}
-      propertyPath: m_UpdateWhenOffscreen
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 1334912126183968567, guid: 97cff7841a3efa1478b2c421f5fe56b3, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
       objectReference: {fileID: 2100000, guid: a0e6a54f27e4fa84495080f87f3e0e72, type: 2}

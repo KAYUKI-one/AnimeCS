@@ -6,22 +6,22 @@
 [shader("closesthit")]
 void ClosestHitMain(inout RayIntersectionVisibility rayIntersection : SV_RayPayload, AttributeData attributeData : SV_IntersectionAttributes)
 {
-    // Make sure to add the additional travel distance
+    #if defined(FLAG_EYELASH)
+    rayIntersection.color = float3(1.0, 1.0, 1.0);
+    #else
     rayIntersection.t = RayTCurrent();
-
-    // Hit point data.
-    // IntersectionVertex currentVertex;
-    // FragInputs fragInput;
-    // GetCurrentVertexAndBuildFragInputs(attributeData, currentVertex, fragInput);
-    // PositionInputs posInput = GetPositionInput(rayIntersection.pixelCoord, _ScreenSize.zw, fragInput.positionRWS);
-
     rayIntersection.color.x = 0;
+    #endif
 }
 
 // Generic function that handles the reflection code
 [shader("anyhit")]
 void AnyHitVisibility(inout RayIntersectionVisibility rayIntersection : SV_RayPayload, AttributeData attributeData : SV_IntersectionAttributes)
 {
+    #if defined(FLAG_EYELASH)
+    IgnoreHit();
+    return;
+    #else
     // Hit point data.
     IntersectionVertex currentVertex;
     FragInputs fragInput;
@@ -50,6 +50,7 @@ void AnyHitVisibility(inout RayIntersectionVisibility rayIntersection : SV_RayPa
         rayIntersection.color = float3(0.0, 0.0, 0.0);
         AcceptHitAndEndSearch();
     }
+    #endif
 }
 
 #endif /* RAYTRACING_SHADERPASS_VISIBILITY_INCLUDED */

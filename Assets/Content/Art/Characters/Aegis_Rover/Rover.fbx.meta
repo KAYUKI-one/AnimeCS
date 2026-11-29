@@ -7,6 +7,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Rover_Lash
+    second: {fileID: 2100000, guid: 5f90123a256d64f439632acbb90b4f54, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rover_Skin
+    second: {fileID: 2100000, guid: 949c8c8ae4daee047af93662deaca32d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Rover_T00
     second: {fileID: 2100000, guid: 5a60d4fcd264c344d84643da68f38e4e, type: 2}
   - first:

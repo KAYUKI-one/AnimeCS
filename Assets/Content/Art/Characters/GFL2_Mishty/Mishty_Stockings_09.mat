@@ -42,7 +42,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _ShadowRampTex:
-        m_Texture: {fileID: 2800000, guid: 9b67c54294b86ee4ea0a899413295d13, type: 3}
+        m_Texture: {fileID: 2800000, guid: 3959a7be3e6bdc44698fedd36675c8bd, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
@@ -51,7 +51,7 @@ Material:
     - _Cull: 0
     - _Cutoff: 0.28
     - _DirectOcclusion: 0.3
-    - _DirectRimWidth: 0.7
+    - _DirectRimWidth: 0.55
     - _EnvColorLerp: 0.15
     - _FoldoutDirectLight: 0
     - _FoldoutDirectLightEnd: 0
@@ -69,41 +69,41 @@ Material:
     - _FoldoutTex: 0
     - _FoldoutTexEnd: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.4
+    - _IndirDiffIntensity: 0.34
     - _IndirDiffUpDirSH: 0.08
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.22
+    - _IndirSpecIntensity: 0.03
     - _MainLightColorLerp: 0.18
     - _Metallic: 0
     - _NormalScale: 0
     - _Occlusion: 0.75
     - _OutLineNormalSource: 0
-    - _OutlineClampScale: 0.62
-    - _OutlineDirectLightingOffset: -0.2
+    - _OutlineClampScale: 0.65
+    - _OutlineDirectLightingOffset: 0.48
     - _OutlinePunctualLightingOffset: -1
     - _OutlineStencilComp: 6
-    - _OutlineWidth: 0.68
-    - _PunctualRimWidth: 0.73499995
+    - _OutlineWidth: 0.54
+    - _PunctualRimWidth: 0.5775
     - _SHADOW_RAMP: 1
-    - _ShadowOffset: 0.42
-    - _ShadowSmoothNdotL: 0.32
+    - _ShadowOffset: 0.41
+    - _ShadowSmoothNdotL: 0.12
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.84
-    - _Smoothness: 0.42
-    - _StockingsPow: 1.85
+    - _ShadowStrength: 0.64
+    - _Smoothness: 0.14
+    - _StockingsPow: 1.9
     - _ToonFlagsKeywords: -1
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _DirectRimBackCol: {r: 0.32, g: 0.38, b: 0.54, a: 0.45}
     - _DirectRimFrontCol: {r: 0.35, g: 0.38, b: 0.43, a: 0.35}
     - _EmissionCol: {r: 0, g: 0, b: 0, a: 1}
-    - _OutlineColor: {r: 0.3826848, g: 0.35084572, b: 0.27040425, a: 0.9}
-    - _OutlineDirectLightingColor: {r: 1, g: 0.98, b: 1, a: 0.38}
+    - _OutlineColor: {r: 0.46, g: 0.42, b: 0.52, a: 0.54}
+    - _OutlineDirectLightingColor: {r: 0.42, g: 0.4, b: 0.44, a: 0.32}
     - _OutlinePunctualLightingColor: {r: 1, g: 1, b: 1, a: 0.5}
     - _SelfEnvColor: {r: 0.16, g: 0.18, b: 0.25, a: 1}
     - _SelfLight: {r: 1.4, g: 1.38, b: 1.36, a: 1}
-    - _ShadowColor: {r: 0.68, g: 0.62, b: 0.76, a: 1}
-    - _StockingsColorInside: {r: 1, g: 0.94, b: 0.96, a: 1}
-    - _StockingsColorOutside: {r: 0.7, g: 0.64, b: 0.82, a: 1}
+    - _ShadowColor: {r: 0.68, g: 0.71, b: 0.8, a: 1}
+    - _StockingsColorInside: {r: 0.95, g: 0.92, b: 0.91, a: 1}
+    - _StockingsColorOutside: {r: 1.01, g: 1, b: 1.03, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -438,10 +438,10 @@ Material:
     - _IDMaskPrior7: 0
     - _IDMaskPrior8: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.4
+    - _IndirDiffIntensity: 0.34
     - _IndirDiffUpDirSH: 0.08
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.08
+    - _IndirSpecIntensity: 0.06
     - _Invisible: 0
     - _LightMaxLimit: 1.15
     - _LightMinLimit: 0.29
@@ -635,7 +635,7 @@ Material:
     - _ShadowOffset: 0.42
     - _ShadowPostAO: 0
     - _ShadowReceive: 0.65
-    - _ShadowSmoothNdotL: 0.36
+    - _ShadowSmoothNdotL: 0.34
     - _ShadowSmoothScene: 0.16
     - _ShadowStrength: 0.42
     - _ShadowStrengthMaskLOD: 0

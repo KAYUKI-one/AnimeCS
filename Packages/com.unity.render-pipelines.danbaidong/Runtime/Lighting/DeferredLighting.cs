@@ -101,12 +101,26 @@ namespace UnityEngine.Rendering.Universal.Internal
             cmd.SetGlobalVector(ShaderConstants._AmbientOcclusionParam, data.ambientOcclusionParam);
         }
 
+        static readonly uint[] s_ResetIndirectArgs = BuildResetIndirectArgs((int)ShadingModels.CurModelsNum);
+
+        static uint[] BuildResetIndirectArgs(int modelCount)
+        {
+            var args = new uint[modelCount * 3];
+            for (int i = 0; i < args.Length; i += 3)
+            {
+                args[i + 1] = 4u;
+                args[i + 2] = 1u;
+            }
+            return args;
+        }
+
         static void ExecutePass(PassData data, ComputeGraphContext context)
         {
             var cmd = context.cmd;
 
             // Due to async compute, we set global keywords here.
             SetGlobalStates(data, cmd);
+            cmd.SetBufferData(data.dispatchIndirectBuffer, s_ResetIndirectArgs);
 
             // BuildIndirect
             {
@@ -182,12 +196,8 @@ namespace UnityEngine.Rendering.Universal.Internal
                 passData.numTilesX = RenderingUtils.DivRoundUp(width, c_deferredLightingTileSize);
                 passData.numTilesY = RenderingUtils.DivRoundUp(height, c_deferredLightingTileSize);
 
-                var bufferSystem = GraphicsBufferSystem.instance;
-                var dispatchIndirectBuffer = bufferSystem.GetGraphicsBuffer<uint>(GraphicsBufferSystemBufferID.DeferredLightingIndirect, 
-                    (int)ShadingModels.CurModelsNum * 3, 
-                    "dispatchIndirectBuffer", 
-                    GraphicsBuffer.Target.IndirectArguments);
-                passData.dispatchIndirectBuffer = renderGraph.ImportBuffer(dispatchIndirectBuffer);
+                // Per-camera RenderGraph-pooled indirect buffer cleared on GPU timeline (avoids DX12 SetData race across multi-camera frames)
+                passData.dispatchIndirectBuffer = renderGraph.CreateBuffer(new BufferDesc((int)ShadingModels.CurModelsNum * 3, sizeof(uint), GraphicsBuffer.Target.IndirectArguments) { name = "dispatchIndirectBuffer" });
                 var tileListBufferDesc = new BufferDesc((int)ShadingModels.CurModelsNum * passData.numTilesX * passData.numTilesY, sizeof(uint)) { name = "tileListBuffer" };
                 passData.tileListBuffer = renderGraph.CreateBuffer(tileListBufferDesc);
 

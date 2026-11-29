@@ -79,7 +79,7 @@ MonoBehaviour:
     m_Value: 1000
   dirShadowPenumbra:
     m_OverrideState: 1
-    m_Value: 0
+    m_Value: 0.035
   characterLayerMask:
     m_OverrideState: 1
     m_Value:
@@ -87,7 +87,7 @@ MonoBehaviour:
       m_Bits: 0
   characterNormalOffset:
     m_OverrideState: 1
-    m_Value: 0.001
+    m_Value: 0.006
   characterHalfDirScale:
     m_OverrideState: 1
     m_Value: 0.8
@@ -173,16 +173,16 @@ MonoBehaviour:
     m_Value: 2
   threshold:
     m_OverrideState: 1
-    m_Value: 1.42
+    m_Value: 0.75
   intensity:
     m_OverrideState: 1
-    m_Value: 0.12
+    m_Value: 0.52
   lumRnageScale:
     m_OverrideState: 1
     m_Value: 0.22
   preFilterScale:
     m_OverrideState: 1
-    m_Value: 1
+    m_Value: 1.8
   blurCompositeWeight:
     m_OverrideState: 1
     m_Value: {x: 0.3, y: 0.3, z: 0.26, w: 0.15}

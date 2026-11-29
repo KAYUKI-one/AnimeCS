@@ -343,7 +343,15 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(direct);
             if (tex) return tex;
 
-            // Split sub-materials (e.g. Lily_Lash -> Lily_T01, Lily_Skin/Lily_Stockings -> Lily_T03)
+            // Split sub-materials (e.g. Lily_Lash -> Lily_T01, Rover_Lash -> Rover_T02, LilyMain_Skin -> LilyMain_Down)
+            if (materialName == "Rover_Lash")
+                return AssetDatabase.LoadAssetAtPath<Texture2D>($"{folder}/Rover_T02.png");
+            if (materialName == "Rover_Skin")
+                return AssetDatabase.LoadAssetAtPath<Texture2D>($"{folder}/Rover_T03.png");
+            if (materialName is "LilyMain_Skin" or "LilyMain_Stockings")
+                return AssetDatabase.LoadAssetAtPath<Texture2D>($"{folder}/LilyMain_Down.png");
+            if (materialName == "LilyMain_Lash")
+                return AssetDatabase.LoadAssetAtPath<Texture2D>($"{folder}/LilyMain_Face.png");
             if (materialName.EndsWith("_Lash", StringComparison.OrdinalIgnoreCase))
             {
                 var faceMat = AssetDatabase.LoadAssetAtPath<Material>($"{folder}/{actor}_T01.mat");

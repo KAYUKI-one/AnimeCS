@@ -25,6 +25,9 @@ namespace StylizedCharacters
         private readonly List<SecondaryMotionSolver.Joint> _joints = new();
         private Animator _animator;
         private SecondaryMotionSolver _solver;
+        private List<SecondaryMotionSolver.RadialLimit> _radials;
+        private SecondaryMotionSolver.RadialLimit _hipsRadial;
+        private SecondaryMotionSolver.SkirtLiftDriver _skirtLift;
         private bool _reset = true;
         private bool _preservePose;
         private Vector3 _previousPosition;
@@ -65,9 +68,25 @@ namespace StylizedCharacters
             (node.name.StartsWith("SpringHair_", StringComparison.Ordinal) ||
              node.name.StartsWith("SpringCloth_", StringComparison.Ordinal));
 
-        private void Start()
+        private void Awake()
         {
             _animator = GetComponent<Animator>();
+            if (!_animator || !_animator.isHuman) return;
+
+            _radials = new List<SecondaryMotionSolver.RadialLimit>();
+            var hips = _animator.GetBoneTransform(HumanBodyBones.Hips);
+            if (hips == null) return;
+
+            _hipsRadial = new SecondaryMotionSolver.RadialLimit(hips, transform.up);
+            _radials.Add(_hipsRadial);
+            var leftThigh = _animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+            var rightThigh = _animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            if (leftThigh && rightThigh)
+                _skirtLift = new SecondaryMotionSolver.SkirtLiftDriver(hips, leftThigh, rightThigh);
+        }
+
+        private void Start()
+        {
             if (!_animator || !_animator.isHuman) { enabled = false; return; }
             // An imported rig with its own authored solver has one owner.
             if (GetComponentInChildren<SpringManager>(true)) { enabled = false; return; }
@@ -78,14 +97,18 @@ namespace StylizedCharacters
             AddCapsule(chest, HumanBodyBones.Neck, .35f, upper, BodyClearance);
             AddCapsule(HumanBodyBones.Hips, chest, .39f, lower, BodyClearance);
             upper.AddRange(lower);
-            AddCapsule(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, .15f, upper, BodyClearance * .20f);
-            AddCapsule(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, .15f, upper, BodyClearance * .20f);
+            // Full anime upper-arm & deltoid coverage so off-shoulder sleeves, chains, and side hair never clip through arms!
+            AddCapsule(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, .22f, upper, BodyClearance * .65f);
+            AddCapsule(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, .22f, upper, BodyClearance * .65f);
+            AddCapsule(HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, .38f, upper, BodyClearance * .50f, name: "LeftDeltoid");
+            AddCapsule(HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, .38f, upper, BodyClearance * .50f, name: "RightDeltoid");
             int thighStart = lower.Count;
-            AddCapsule(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, .22f, lower, BodyClearance);
-            AddCapsule(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, .22f, lower, BodyClearance);
+            // Fuller thigh capsules with slight forward coverage so skirts glide cleanly over high-kicking thighs during running!
+            AddCapsule(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, .245f, lower, BodyClearance * 1.20f, forwardOffset: .04f);
+            AddCapsule(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, .245f, lower, BodyClearance * 1.20f, forwardOffset: .04f);
             for (int i = thighStart; i < lower.Count; i++) upper.Add(lower[i]);
-            AddCapsule(HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, .14f, lower);
-            AddCapsule(HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, .14f, lower);
+            AddCapsule(HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, .155f, lower, BodyClearance * .60f);
+            AddCapsule(HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, .155f, lower, BodyClearance * .60f);
             AddCapsule(HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, .14f, upper);
             AddCapsule(HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, .14f, upper);
             AddCapsule(chest, HumanBodyBones.Neck, .28f, upper, name: "Back", forwardOffset: -.23f);
@@ -145,6 +168,17 @@ namespace StylizedCharacters
             var automaticCloth = new HashSet<Transform>(clothJoints);
             var indices = new Dictionary<Transform, int>();
             var contacts = new List<SecondaryMotionSolver.Contact>();
+            var planes = new List<SecondaryMotionSolver.PlaneContact>();
+            var chestBone = _animator.GetBoneTransform(chest);
+            SecondaryMotionSolver.PlaneContact torsoBackPlane = null;
+            if (chestBone != null)
+            {
+                // KawaiiPhysics back barrier prevents long back hair / veils / capes from flipping forward through the torso!
+                var localBackNormal = chestBone.InverseTransformDirection(-transform.forward).normalized;
+                var localBackPoint = chestBone.InverseTransformPoint(chestBone.position - transform.forward * 0.045f);
+                torsoBackPlane = new SecondaryMotionSolver.PlaneContact(chestBone, localBackPoint, localBackNormal);
+                planes.Add(torsoBackPlane);
+            }
             var capsuleContacts = new Dictionary<SpringCapsuleCollider, SecondaryMotionSolver.Contact>();
             foreach (var collider in coatColliders)
             {
@@ -182,6 +216,7 @@ namespace StylizedCharacters
                     Rest = node.localRotation,
                     LocalTip = node.InverseTransformPoint(spring.ComputeChildPosition()),
                     Settings = settings,
+                    IsHair = hair,
                     Root = _joints.Count,
                     Contacts = new SecondaryMotionSolver.Contact[spring.capsuleColliders.Length + spring.sphereColliders.Length]
                 };
@@ -189,6 +224,7 @@ namespace StylizedCharacters
                 {
                     joint.Parent = parentIndex;
                     joint.Root = _joints[parentIndex].Root;
+                    joint.DepthFromRoot = _joints[parentIndex].DepthFromRoot + 1;
                 }
                 for (int i = 0; i < spring.capsuleColliders.Length; i++)
                     joint.Contacts[i] = capsuleContacts[spring.capsuleColliders[i]];
@@ -207,8 +243,277 @@ namespace StylizedCharacters
             manager.collideWithGround = false;
             manager.enableLengthLimits = manager.enableAngleLimits = false;
             MeasureChainReach();
+            ConfigureHairZonesAndGradient(head, chestBone, hips, torsoBackPlane, planes);
             BindGarmentNeighbors(hips);
-            _solver = new SecondaryMotionSolver(_joints, contacts);
+            BindHairNeighbors(head);
+            _solver = new SecondaryMotionSolver(_joints, contacts, planes, _radials, _skirtLift);
+        }
+
+        private enum HairZone { BackHair, SideLock, FrontBang }
+
+        /// <summary>
+        /// Geometrically classifies hair chains (FrontBang / SideLock / BackHair) in head-local space,
+        /// attaches KawaiiPhysics planar barriers (preventing bangs from piercing eyes/face and back hair from crossing the torso),
+        /// and applies a smooth root-to-tip stiffness/damping curve so hair tips glide coherently instead of twitching like spikes.
+        /// </summary>
+        private void ConfigureHairZonesAndGradient(
+            Transform head, Transform chestBone, Transform hips,
+            SecondaryMotionSolver.PlaneContact torsoBackPlane,
+            List<SecondaryMotionSolver.PlaneContact> planes)
+        {
+            var leftLowerLeg = _animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+            var rightLowerLeg = _animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+            var leftFoot = _animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            var rightFoot = _animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            float lowerLegHeightLimit = hips != null ? hips.position.y * 0.56f : 0.45f;
+
+            var hasSpringChild = new bool[_joints.Count];
+            for (int i = 0; i < _joints.Count; i++)
+                if (_joints[i].Parent >= 0) hasSpringChild[_joints[i].Parent] = true;
+
+            var zoneByRoot = new Dictionary<int, HairZone>();
+            var facePlaneByRoot = new Dictionary<int, SecondaryMotionSolver.PlaneContact>();
+            var frontBraidByRoot = new bool[_joints.Count];
+
+            if (head != null)
+            {
+                var headPos = head.position;
+                var fwd = transform.forward;
+                var right = transform.right;
+                foreach (var joint in _joints)
+                {
+                    if (!joint.IsHair || joint.Parent >= 0) continue;
+                    var offset = joint.DisplayedTip - headPos;
+                    float localFwd = Vector3.Dot(offset, fwd);
+                    float localRight = Mathf.Abs(Vector3.Dot(offset, right));
+                    var zone = localFwd > 0.015f && localRight < 0.090f ? HairZone.FrontBang
+                        : localFwd > -0.025f ? HairZone.SideLock
+                        : HairZone.BackHair;
+                    zoneByRoot[joint.Root] = zone;
+
+                    if (zone == HairZone.FrontBang)
+                    {
+                        // Anchor a Head-parented face barrier plane 4mm behind this bang's rest tip so it can sway sideways/outward
+                        // cleanly without EVER penetrating backward into the eyes, nose, or cheeks!
+                        var planeWorldPos = joint.DisplayedTip - fwd * 0.004f;
+                        var localPt = head.InverseTransformPoint(planeWorldPos);
+                        var localNrm = head.InverseTransformDirection(fwd).normalized;
+                        var facePlane = new SecondaryMotionSolver.PlaneContact(head, localPt, localNrm);
+                        planes.Add(facePlane);
+                        facePlaneByRoot[joint.Root] = facePlane;
+                    }
+                }
+
+                if (chestBone != null)
+                {
+                    var localFwdNormal = chestBone.InverseTransformDirection(fwd).normalized;
+                    for (int i = 0; i < _joints.Count; i++)
+                    {
+                        var joint = _joints[i];
+                        if (!joint.IsHair || hasSpringChild[i] ||
+                            !zoneByRoot.TryGetValue(joint.Root, out var zone) || zone != HairZone.SideLock)
+                            continue;
+
+                        var root = _joints[joint.Root];
+                        var tip = joint.DisplayedTip;
+                        if (root.ChainDepth < 2 || !root.Spring.transform.IsChildOf(head) ||
+                            tip.y >= headPos.y - 0.12f || Vector3.Dot(tip - chestBone.position, fwd) <= 0.02f)
+                            continue;
+
+                        // Keep the braid end forward of the collar as the chest turns.
+                        var localPt = chestBone.InverseTransformPoint(tip - fwd * 0.003f);
+                        var plane = new SecondaryMotionSolver.PlaneContact(chestBone, localPt, localFwdNormal);
+                        planes.Add(plane);
+                        joint.Planes = new[] { plane };
+                        frontBraidByRoot[joint.Root] = true;
+                    }
+                }
+            }
+
+            for (int i = 0; i < _joints.Count; i++)
+            {
+                var joint = _joints[i];
+                var s = joint.Settings;
+                int totalDepth = Mathf.Max(1, _joints[joint.Root].ChainDepth);
+                float chainT = totalDepth > 1 ? (float)joint.DepthFromRoot / (totalDepth - 1) : 1f;
+                bool isLeaf = !hasSpringChild[i];
+
+                // KawaiiPhysics root-to-tip smooth curve: firm roots, sweeping mid-body, calm heavy-damped tips (zero spiky micro-jitter!)
+                if (joint.DepthFromRoot == 0 && totalDepth > 1)
+                {
+                    s.stiffness *= 1.20f;
+                    s.inertia *= 0.76f;
+                }
+                else if (isLeaf && totalDepth > 1)
+                {
+                    s.dampingAt60Hz = Mathf.Clamp(s.dampingAt60Hz + 0.16f, 0.12f, 0.74f);
+                    s.swingDegrees *= 0.62f;
+                    s.inertia *= 0.60f;
+                    s.angularSpeed *= 0.74f;
+                }
+                else if (chainT > 0.65f)
+                {
+                    s.dampingAt60Hz = Mathf.Clamp(s.dampingAt60Hz + 0.08f, 0.10f, 0.68f);
+                    s.swingDegrees *= 0.80f;
+                }
+
+                if (joint.IsHair && zoneByRoot.TryGetValue(joint.Root, out var zone))
+                {
+                    if (zone == HairZone.FrontBang)
+                    {
+                        // Front bangs: crisp, gentle curtain sway with strict face barrier plane (like Genshin / WuWa!)
+                        s.swingDegrees = Mathf.Min(s.swingDegrees * 0.40f, 8.5f);
+                        s.stiffness *= 1.48f;
+                        s.dampingAt60Hz = Mathf.Clamp(s.dampingAt60Hz + 0.13f, 0.16f, 0.72f);
+                        s.inertia *= 0.52f;
+                        if (facePlaneByRoot.TryGetValue(joint.Root, out var fp))
+                            joint.Planes = new[] { fp };
+                    }
+                    else if (zone == HairZone.SideLock)
+                    {
+                        s.swingDegrees = Mathf.Min(s.swingDegrees * 0.58f, 12f);
+                        s.stiffness *= 1.24f;
+                        s.dampingAt60Hz = Mathf.Clamp(s.dampingAt60Hz + 0.08f, 0.14f, 0.70f);
+                        s.inertia *= 0.72f;
+                        if (frontBraidByRoot[joint.Root])
+                        {
+                            s.swingDegrees = Mathf.Min(s.swingDegrees, 7.5f);
+                            s.dampingAt60Hz += 0.10f;
+                        }
+                    }
+                    else if (torsoBackPlane != null && chestBone != null)
+                    {
+                        // Back hair/braids/veils that hang behind the chest stay cleanly behind the back barrier plane
+                        float behindChest = Vector3.Dot(joint.DisplayedTip - chestBone.position, -transform.forward);
+                        if (behindChest > 0.045f && joint.DisplayedTip.y < chestBone.position.y + 0.18f)
+                            joint.Planes = new[] { torsoBackPlane };
+                    }
+                }
+                else if (!joint.IsHair)
+                {
+                    // Depth-normalized swing budget for dense multi-bone MMD cloth chains (e.g. 10..20-bone skirts, sleeves, veils):
+                    // prevents cumulative 150°+ whipping/curling and keeps complex outfits calm & graceful like WuWa / Genshin!
+                    if (totalDepth > 5)
+                    {
+                        float depthScale = Mathf.Clamp(5f / totalDepth, 0.34f, 1.0f);
+                        s.swingDegrees *= depthScale;
+                        s.stiffness *= Mathf.Lerp(1.0f, 1.45f, 1f - depthScale);
+                        s.dampingAt60Hz = Mathf.Clamp(s.dampingAt60Hz + 0.14f, 0.24f, 0.80f);
+                        s.inertia *= Mathf.Lerp(1.0f, 0.65f, 1f - depthScale);
+                    }
+
+                    // Ankle/shin-height small ribbons, sock bows, and shoe laces experience high centrifugal velocity during fast turns.
+                    // Clamp their swing & inertia so they stay sleek against the calf/boot without flying outward!
+                    var rootTransform = _joints[joint.Root].Spring.transform;
+                    bool isSleeve = rootTransform.name.IndexOf("Sleeve", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    rootTransform.name.Contains("袖");
+                    bool onLowerLeg = (leftLowerLeg && rootTransform.IsChildOf(leftLowerLeg)) ||
+                                      (rightLowerLeg && rootTransform.IsChildOf(rightLowerLeg)) ||
+                                      (leftFoot && rootTransform.IsChildOf(leftFoot)) ||
+                                      (rightFoot && rootTransform.IsChildOf(rightFoot)) ||
+                                      joint.DisplayedTip.y < lowerLegHeightLimit;
+                    if (onLowerLeg)
+                    {
+                        s.swingDegrees = Mathf.Min(s.swingDegrees * 0.22f, 4.5f);
+                        s.stiffness *= 2.10f;
+                        s.dampingAt60Hz = Mathf.Clamp(s.dampingAt60Hz + 0.22f, 0.34f, 0.82f);
+                        s.inertia *= 0.22f;
+                        s.angularSpeed *= 0.52f;
+                    }
+                    else if (isSleeve)
+                    {
+                        // Long drooping anime sleeves: calm heavily-damped drape so they never snap sideways into skirts or jitter!
+                        s.swingDegrees = Mathf.Min(s.swingDegrees, 7.5f);
+                        s.stiffness *= 1.38f;
+                        s.dampingAt60Hz = Mathf.Clamp(s.dampingAt60Hz + 0.16f, 0.34f, 0.82f);
+                        s.inertia *= 0.52f;
+                    }
+                    else
+                    {
+                        // Mark hip/waist-level skirt chains so the solver grants extra collider push-out headroom over moving thighs!
+                        var restTip = joint.DisplayedTip;
+                        if (hips != null && restTip.y <= hips.position.y + 0.08f && restTip.y >= lowerLegHeightLimit)
+                        {
+                            joint.IsSkirt = true;
+                            var localUp = hips.InverseTransformDirection(transform.up).normalized;
+                            var localRadial = hips.InverseTransformPoint(restTip);
+                            localRadial -= localUp * Vector3.Dot(localRadial, localUp);
+                            float horizDist = localRadial.magnitude;
+                            if (horizDist > 0.06f)
+                            {
+                                joint.Radial = _hipsRadial;
+                                joint.MinRadialRadius = horizDist * (horizDist > 0.14f ? 0.87f : 0.78f);
+                                joint.RestLocalRadialDir = localRadial / horizDist;
+                            }
+
+                            var horizWorldDir = Vector3.ProjectOnPlane(restTip - hips.position, transform.up).normalized;
+                            float fwdDot = Vector3.Dot(horizWorldDir, transform.forward);
+                            joint.FrontSectorWeight = Mathf.Clamp01((fwdDot + 0.25f) / 0.95f);
+                            float sideDot = Vector3.Dot(horizWorldDir, transform.right);
+                            joint.LiftLegSide = sideDot < -0.22f ? (sbyte)1 : sideDot > 0.22f ? (sbyte)-1 : (sbyte)0;
+                        }
+                        if (torsoBackPlane != null && chestBone != null)
+                        {
+                            // Back capes / veils / ribbons hanging behind the torso also respect the back plane
+                            float behindChest = Vector3.Dot(restTip - chestBone.position, -transform.forward);
+                            if (behindChest > 0.055f && restTip.y > chestBone.position.y - 0.35f)
+                                joint.Planes = new[] { torsoBackPlane };
+                        }
+                    }
+
+                    if (chestBone != null &&
+                        (rootTransform.name.IndexOf("Ribbon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         rootTransform.name.IndexOf("Piao", StringComparison.OrdinalIgnoreCase) >= 0) &&
+                        (hips == null || Vector3.Dot(rootTransform.position - hips.position, transform.up) > 0f) &&
+                        Vector3.Dot(rootTransform.position - chestBone.position, transform.forward) > 0f)
+                    {
+                        s.swingDegrees = Mathf.Min(s.swingDegrees, 8f);
+                        s.stiffness *= 1.35f;
+                    }
+                }
+
+                joint.Settings = s;
+            }
+        }
+
+        /// <summary>
+        /// Links neighboring parallel back/side hair locks at matching chain depth so hair moves as a smooth unified volume
+        /// (Wuthering Waves / Genshin style) rather than splitting into spiky independent needles.
+        /// </summary>
+        private void BindHairNeighbors(Transform head)
+        {
+            if (head == null) return;
+            foreach (var joint in _joints)
+            {
+                if (!joint.IsHair) continue;
+                float nearest = 0.10f;
+                SecondaryMotionSolver.Joint neighbor = null;
+                var dir = joint.DisplayedTip - joint.Spring.transform.position;
+                float len = dir.magnitude;
+                if (len < 0.015f) continue;
+                var dirNorm = dir / len;
+                foreach (var candidate in _joints)
+                {
+                    if (!candidate.IsHair || candidate.Root == joint.Root || candidate.DepthFromRoot != joint.DepthFromRoot)
+                        continue;
+                    var otherDir = candidate.DisplayedTip - candidate.Spring.transform.position;
+                    float otherLen = otherDir.magnitude;
+                    if (otherLen < 0.015f || Vector3.Dot(dirNorm, otherDir / otherLen) < 0.84f ||
+                        Mathf.Abs(len - otherLen) > len * 0.40f) continue;
+                    float spacing = Vector3.Distance(joint.DisplayedTip, candidate.DisplayedTip);
+                    if (spacing < 0.018f || spacing >= nearest) continue;
+                    nearest = spacing;
+                    neighbor = candidate;
+                }
+                if (neighbor != null)
+                {
+                    var rootParent = _joints[joint.Root].Spring.transform.parent;
+                    var sep = rootParent != null
+                        ? rootParent.InverseTransformVector(joint.DisplayedTip - neighbor.DisplayedTip)
+                        : joint.DisplayedTip - neighbor.DisplayedTip;
+                    joint.Neighbors.Add((neighbor, sep));
+                }
+            }
         }
 
         private void MeasureChainReach()
@@ -256,31 +561,46 @@ namespace StylizedCharacters
 
         private void BindGarmentNeighbors(Transform hips)
         {
-            if (!hips) return;
-            // Export indices do not encode adjacency. Link only nearby parallel segments
-            // with comparable lengths from different chains rooted on the pelvis.
+            // Link nearby parallel cloth segments at matching chain depth across ALL garment sheets
+            // (skirts rooted on Hips OR Spine, long sleeves rooted on UpperArms, veils rooted on Head!)
+            // so adjacent panels move as one cohesive fabric sheet instead of crossing through each other!
             foreach (var joint in _joints)
             {
+                if (joint.IsHair) continue;
                 var root = _joints[joint.Root].Spring.transform;
-                if (root.parent != hips || !root.name.StartsWith("SpringCloth_", StringComparison.Ordinal)) continue;
+                var anchor = root.parent;
+                if (!anchor || !root.name.StartsWith("SpringCloth_", StringComparison.Ordinal)) continue;
+                var direction = joint.DisplayedTip - joint.Spring.transform.position;
+                float len = direction.magnitude;
+                if (len < 0.008f) continue;
+                var dirNorm = direction / len;
+
                 float nearest = .15f;
                 SecondaryMotionSolver.Joint neighbor = null;
-                var direction = joint.DisplayedTip - joint.Spring.transform.position;
                 foreach (var candidate in _joints)
                 {
+                    if (candidate.IsHair || candidate.Root == joint.Root || candidate.DepthFromRoot != joint.DepthFromRoot)
+                        continue;
                     var otherRoot = _joints[candidate.Root].Spring.transform;
-                    if (candidate.Root == joint.Root || otherRoot.parent != hips ||
-                        !otherRoot.name.StartsWith("SpringCloth_", StringComparison.Ordinal)) continue;
+                    if (!otherRoot.name.StartsWith("SpringCloth_", StringComparison.Ordinal)) continue;
+                    // Pair chains belonging to the same garment family (same parent anchor OR same garment subtree grandparent)
+                    bool sameAnchor = otherRoot.parent == anchor ||
+                                      (anchor.parent != null && otherRoot.parent != null && otherRoot.parent.parent == anchor.parent);
+                    if (!sameAnchor) continue;
                     var otherDirection = candidate.DisplayedTip - candidate.Spring.transform.position;
-                    if (Vector3.Dot(direction.normalized, otherDirection.normalized) < .85f ||
-                        Mathf.Abs(direction.magnitude - otherDirection.magnitude) > direction.magnitude * .35f) continue;
+                    float otherLen = otherDirection.magnitude;
+                    if (otherLen < 0.008f || Vector3.Dot(dirNorm, otherDirection / otherLen) < .82f ||
+                        Mathf.Abs(len - otherLen) > len * .38f) continue;
                     float spacing = Vector3.Distance(joint.DisplayedTip, candidate.DisplayedTip);
-                    if (spacing < .025f || spacing >= nearest) continue;
+                    if (spacing < 0.005f || spacing >= nearest) continue;
                     nearest = spacing;
                     neighbor = candidate;
                 }
                 if (neighbor != null)
-                    joint.Neighbors.Add((neighbor, hips.InverseTransformVector(joint.DisplayedTip - neighbor.DisplayedTip)));
+                {
+                    var space = hips != null && anchor == hips ? hips : anchor;
+                    joint.Neighbors.Add((neighbor, space.InverseTransformVector(joint.DisplayedTip - neighbor.DisplayedTip)));
+                }
             }
         }
 

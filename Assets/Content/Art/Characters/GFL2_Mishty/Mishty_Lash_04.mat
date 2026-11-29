@@ -93,10 +93,10 @@ Material:
     - _FringeShadowSource: 0
     - _FringeShadowWeight: 0.55
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.4
+    - _IndirDiffIntensity: 0.34
     - _IndirDiffUpDirSH: 0.08
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.08
+    - _IndirSpecIntensity: 0.06
     - _MainLightColorLerp: 0.18
     - _Metallic: 0
     - _NormalScale: 0
@@ -114,7 +114,7 @@ Material:
     - _SHADOW_RAMP: 0
     - _SceneShadowWeight: 0
     - _ShadowOffset: 0.42
-    - _ShadowSmoothNdotL: 0.36
+    - _ShadowSmoothNdotL: 0.34
     - _ShadowSmoothScene: 0.16
     - _ShadowStrength: 0.42
     - _Smoothness: 0.1

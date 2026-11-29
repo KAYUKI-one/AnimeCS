@@ -1,8 +1,21 @@
 # Codex 接续开发交接与提示词记录（`codex/danbaidong-rp`）
 
-> 最后更新：2026-11-28（已完成 v6 视觉精修：米什缇眼部混合模式修复 + 仿蓝色星原柔和肤质/着色描边 + 建筑摄影棚展厅背景，0 报错，可直接交由 Codex 接续后续工作）
+> 最后更新：2026-11-29（已完成 v14：Codex 只读排查+施工闭环，根治 DX12 高分 `65,535` 间接调度溢出闪黑/闪影、彻底修复动捕后脚踝 178° 扭曲、消除漂泊者脸颈色差、优化莉莉麻花辫与常态莉莉外纱裙层间距，并在支持光追的显卡默认启用轻量 DXR 阴影；D3D11 6/6 + 高分动态运镜 DX12-RT 1/1 全部通过）
 
-## 一、本轮已完成全部里程碑
+## 最新状态速览（v14）
+- **方案 A（只读排查 + 精准施工）完全成熟**：本轮先派 Codex (`gpt-6.2-sol high`, `--sandbox read-only`) 一次性完成 4 项深度源码/RGB/骨骼测量，再派工单精准修改 11 个白名单文件（86k tokens，零越界、零冗余测试），大幅节省主控额度。
+- **v14 四项根治修复**：
+  1. **DX12 硬件光追高分闪烁根治（RTX 5070 实测 `5.00 ms` ≈ 200 FPS，比非光追 `6.53 ms` 更快！）**：
+     - 抓出 DanbaidongRP 在 2.5K/4K 下的硬件级真因：`DeferredLighting` 与 `ScreenSpaceDirectionalShadows / Denoiser` 原先按 `{4 * tileCount, 1, 1}` 塞进 X 轴，在 `3200×1978 × 125%`（38,750 tile）下高达 `155,000` 组，撞爆 D3D12 单轴上限 **`65,535`** 导致角色阴影与背景齐闪。现已全部重构为 **`{tileCount, 4, 1}` 二维间接调度**（上限翻 4 倍直达 5K）并补全边缘线程边界保护，同时在 [RenderReviewStage.cs](file:///E:/project/AnimeCS/Assets/Scripts/Presentation/Lobby/RenderReviewStage.cs) 按 URP `renderScale` 折算内部像素预算（≤ 450 万像素）消除双重超采样，并在支持 DXR 的显卡上**默认开启轻量 DXR 阴影**。
+     - 高分动态运镜实测：`rt=2146×1341 @ 1.25x`（内部 `2682×1676`），`worstFrameLumJump = 0.00001`、`worstMeanPixelDiff = 0.00006`、`minOrbitLum = 0.4578`（全角度零黑帧）、`msRtOn = 5.00ms` vs `msRtOff = 6.53ms`。
+  2. **动捕走路/跑步脚踝扭曲根治（`178.6° → 3.3°`）**：[anime_showcase_motions.py](file:///E:/project/AnimeCS/ArtSource/Blender/anime_showcase_motions.py) 将 `Foot` 第二基准轴由易与后蹬脚轴共线的 `+Z` 改为小腿解剖学侧向轴 `shin_left = knee_pole.cross(u_shin)`，侧面走/跑截屏确认后脚靴跟自然平顺、零侧翻。
+  3. **男漂泊者下颌脸颈色块分界消除**：实测源贴图肤色一致，已在 [DanbaidongLookMaps.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongLookMaps.cs) 与 [DanbaidongMaterialPreset.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongMaterialPreset.cs) 统一 `FaceRamp`/`SkinRamp` 色温明度、`_BaseColor` 压白保护、`_ShadowStrength = 0.74`、`_IndirDiffIntensity = 0.38` 并降低皮肤 `_DirectOcclusion = 0.10`，侧面下颌过渡完全连贯无接缝。
+  4. **莉莉左前麻花辫 & 常态莉莉裙摆/飘带精修**：[import_pmx_to_danbaidong.py](file:///E:/project/AnimeCS/ArtSource/Blender/import_pmx_to_danbaidong.py) 将常态莉莉外层星空纱裙顶点径向外推 `+4.5 mm` 消除静止态腰口 24 对相交面；[HumanoidSecondaryMotion.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/HumanoidSecondaryMotion.cs) 为莉莉左胸前发辫挂载胸前平面屏障并收紧摆幅，同时放宽裙链邻接耦合至 `5 mm` 同步内外裙层、收紧胸前双白飘带防止硬翘。
+- **验证状态**：`LilyMain` 重导 + `RebuildFourCharacterRoster` + `AnimeShowcaseBake.Rebuild` 全 `ExitCode = 0`；D3D11 PlayMode **6/6 通过** + DX12 高分动态运镜光追 **1/1 通过**，四项问题均已逐一对照截图肉眼确认根治。
+
+---
+
+## 一、早期已完成里程碑（v1–v6 历史归档）
 
 1. **DanbaidongRP 最小侵入修复（仅 4 个文件 +42/-8 行，全部是 Unity 6000.5 兼容与打包修复，未魔改核心渲染逻辑）**：
    - `PerObjectShadowProjector.cs`：`#if UNITY_EDITOR` 保护 + 运行时 fallback + 自动剥离 Layer 1 粗阴影 + 排除不投阴影网格。
@@ -109,3 +122,140 @@
 | 米什缇 (488,282)–(545,311) | 0.821 → 0.738 | 0.879 → 0.781 | 0.872 / 0.922 |
 
 流萤白衣接缝 (405,532)–(472,607) 在日光下的 Y P95 从 1.221 降至 0.753，最高通道从 2.764 降至 0.809。棚拍下这块布料处于阴影，修复后 Y P95 为 0.525。米什缇源脸图带有较浓的琥珀色，因此单独平衡脸与身体材质的绿、蓝通道，使暗部保持暖色并留出红通道余量。以上测量适用于默认预设和记录机位，实时曝光滑块允许主动超出此范围。
+
+---
+
+## 五、2026-11-28 v7 鸣潮级面部柔和过渡、物理防高频抖动与自然 RPG 动作升级
+
+1. **面部光影从“块状分割”升级为“鸣潮式丝绒通透过渡”**：
+   - 根因：`DanbaidongCoreShaderHelpers.hlsl` 中 `SigmoidSharp(x, center, _ShadowSmoothNdotL * 5)` 使用 `100000^(-3 * sharp * (x-center))`，原先面部 `_ShadowSmoothNdotL = 0.48`（陡度 `k ≈ 83`）导致明暗交界压缩在 `< 3.5%` 脸宽内，在侧光/逆光下把脸生硬切成“一半白一半暗”。
+   - 修复（不改核心 Shader）：
+     * [DanbaidongMaterialPreset.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongMaterialPreset.cs)：将 `Face` 的 `_ShadowSmoothNdotL` 降至 `0.10`（`Skin` 降至 `0.14`），`_ShadowStrength` 调整为 `0.72`（`Skin = 0.76`），`_FaceFormWeight` 由 `0.10` 提升至 `0.30`（让 3D 脸颊/鼻梁曲率自然融合进 SDF），`_FringeShadowWeight` 柔化至 `0.36`，`_ShadowOffset` 调整为 `0.42`。
+     * [DanbaidongLookMaps.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongLookMaps.cs)：重做 `FaceRamp` 与 `SkinRamp` 宽桃粉 SSS 过渡带（`deep = (0.88, 0.77, 0.79)`, `mid = (0.94, 0.83, 0.83)`, `sss = (0.98, 0.87, 0.84)`, `tMid = 0.28..tSss = 0.72`）。
+     * [RenderReviewStage.cs](file:///E:/project/AnimeCS/Assets/Scripts/Presentation/Lobby/RenderReviewStage.cs)：逆光预设主光偏角由 `76°` 微调至 `88°` 并轻微提亮展厅墙壁氛围补光，消除逆光黑背景与阴阳脸硬切。
+     * 已通过 `CharacterShading.RebuildDanbaidongCast` 同步重建全部 123 个角色材质。
+
+2. **彻底修复头发与服装物理的“高频抽搐”与穿模回弹**：
+   - 根因诊断：[SecondaryMotionSolver.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/SecondaryMotionSolver.cs) 原存在 4 个引发 60–120Hz 高频震荡的问题：① `stiffness = 340..420` 强拉回静止姿态 + 碰撞推出系数 `1.2x` 过冲回弹；② 多个重叠碰撞体（前胸/肩球/上臂）只取单一最大穿透导致两两乒乓互踢；③ 静态原姿态已贴近身体的发丝/裙摆在待机时持续与碰撞体对抗；④ 极短辅助骨（`< 1.2cm`）放大微米偏移成大幅旋转抽搐。
+   - 修复：
+     * [SecondaryMotionSolver.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/SecondaryMotionSolver.cs)：新增 `CalibrateRestPose()` 为每对 `(joint, contact)` 自动标定初始安全间距消除待机对抗；锁定 `< 1.2cm` 退化短骨；改为**多碰撞体联合柔和推出**（阻尼系数 `0.85x`，无过冲、无乒乓）；碰撞接触时仅消除法向内冲速度保留切向平滑贴身滑动（仿原神/鸣潮丝滑贴肤）；渲染态增加低通平滑与微死区过滤；裙摆邻居耦合降至 `0.16`。
+     * [SecondaryMotion.asset](file:///E:/project/AnimeCS/Assets/Content/Data/SecondaryMotion.asset)：全面调柔为临界阻尼垂坠质感（`hair stiffness = 155 / damping = 0.30`，`skirt = 205 / 0.38`，`gravity = -1.35`）。
+   - 验证：`HumanoidSecondaryMotionTests` 全部 **3/3 通过**（覆盖全 9 位角色碰撞体绑定、60Hz/30Hz 响应、传送重置、非均匀缩放与急转角限速）。
+
+3. **二次元 RPG 待机/漫步/跑动动画与自然眨眼微表情升级**：
+   - [anime_showcase_motions.py](file:///E:/project/AnimeCS/ArtSource/Blender/anime_showcase_motions.py)：将 `AnimeIdle` 升级为 **6.0 秒（180 帧）活体待机**（含 2 轮胸腔呼吸、错相肩肘手腕柔波随动、自然左右微张望与重心微摆、柔美二次元手势）；优化 `AnimeWalk` 骨盆 8 字重心与足跟-足尖滚动及手腕延迟跟随；重烘 [AnimeShowcaseMotions.fbx](file:///E:/project/AnimeCS/Assets/Content/Art/Characters/AnimeShowcaseMotions.fbx)。
+   - [AnimeShowcaseBake.cs](file:///E:/project/AnimeCS/Assets/Editor/AnimeShowcaseBake.cs)：眨眼曲线升级为真实非对称快闭慢睁 + 周期双眨眼（同时自动补导缺失 `ShowcaseBlink` 的 FBX），重建 [AnimeShowcase.controller](file:///E:/project/AnimeCS/Assets/Resources/AnimeShowcase.controller)。
+   - 验证：`RenderReviewCaptureTests.CaptureReferenceLighting` 通过（含棚拍/日光/逆光/漫步/跑动/转身/眨眼全量抓图，三位角色眨眼权重均 `> 90`）。
+
+### 下一步建议
+- 可在 Unity Editor 中直接执行一次 Windows 64 位增量出包（`Builds/Windows/AnimeCS.exe`），把 v7 柔和面部光影、防抖动物理与 6 秒自然待机打进最新可执行包实机体验。
+- 如后续继续导入新的鸣潮/少前2/MMD 角色，直接运行 `ArtSource/Blender/import_pmx_to_danbaidong.py`（或 `danbaidong_character_prep.py`）+ 菜单 `AnimeCS/美术/重建 DanbaidongRP 角色材质与贴图` 即可一键套用整套 v7 质感与防抖物理。
+
+---
+
+## 六、2026-11-28 v8 白丝/黑丝材质细分与 KawaiiPhysics 式防穿模柔顺物理重构
+
+1. **`unity-engineering` 技能入库**：
+   - 已将 `E:\.codex\skills\unity-engineering` 完整保存至 Antigravity 全局技能目录 `C:\Users\asus\.gemini\antigravity\skills\unity-engineering`，后续所有 Unity 工程开发统一遵循其零帧分配、职责分离、明确验证标准。
+
+2. **白丝 / 黑丝 / 亚光布料 / 缎面皮革 / 金属材质精细区分**：
+   - 根因：`PBRToonStockings.shader` 的 `lerp(_StockingsColorOutside, _StockingsColorInside, pow(NdotV, _StockingsPow))` 此前对莉莉白丝错误使用了暗紫边缘色 `(0.72, 0.65, 0.86)`、`StockingsRamp` 深灰紫暗部及 `_Smoothness = 0.42`，导致白丝呈灰暗塑料管质感。
+   - 修复：
+     * [DanbaidongLookMaps.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongLookMaps.cs)：新增 `DanbaidongSurfaceRole.WhiteStockings`、专用柔光 `WhiteStockingsRamp.png`（暖粉紫柔暗部 + `0.010` 极微丝绒光）以及亚光白丝 `PBRMask`（`smoothness = 0.08..0.15`）。
+     * [DanbaidongMaterialPreset.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongMaterialPreset.cs)：按贴图平均明度（`> 0.58`）**自动区分白丝与黑丝**——白丝采用反向珍珠白菲涅尔（中心透暖粉肉色 `1.06/0.95/0.93`、边缘纤维叠厚泛雪白 `1.22/1.22/1.26`、低粗糙度亚光 `_Smoothness = 0.14` / `_IndirSpecIntensity = 0.04`），黑丝保留中心透肤、边缘收深丝光；同步拉开布料（`0.26`）、皮革（`0.38`）、金属（`0.85`）反射层级。
+     * [CharacterShading.cs](file:///E:/project/AnimeCS/Assets/Editor/CharacterShading.cs)：为 `Lily_Stockings` 绑定 `WhiteStockings` 与轻提亮 `_BaseColor (1.10, 1.08, 1.06)`，并在重建时自动重生成丝袜 `PBRMask`。
+
+3. **借鉴 KawaiiPhysics / MagicaCloth2 / VRM SpringBone 的防穿模平滑发束与布料物理**：
+   - [SecondaryMotionSolver.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/SecondaryMotionSolver.cs)：新增零每帧分配的骨骼挂载平面限位器 `PlaneContact`（KawaiiPhysics PlanarLimit）、KawaiiPhysics 风格世界空间惯性阻尼（`0.72x`）与更柔顺的渲染态低通平滑。
+   - [HumanoidSecondaryMotion.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/HumanoidSecondaryMotion.cs)：
+     * 基于 Head 局部空间几何位置自动划分 `FrontBang`（前刘海）/ `SideLock`（鬓角）/ `BackHair`（后发/长辫/头纱），为前刘海挂载 Head 平面屏障彻底杜绝向后穿进眼睛/脸颊，为后发与披风挂载 Chest 背部平面防止转身穿胸；
+     * 实现根-梢刚度与阻尼梯度曲线（根部稳固、末端叶骨加重阻尼 `+0.14` 与收紧独立摆幅 `0.68x`），彻底消除发梢细碎抽搐；
+     * 新增 `BindHairNeighbors()` 将相邻平行发束温柔耦合为整体丝滑轮廓；
+     * 加粗上臂胶囊（`0.15 -> 0.22`）并新增左右三角肌/肩峰胶囊 `LeftDeltoid / RightDeltoid`，彻底解决露肩袖边与绿链条穿插上臂的问题。
+   - 验证：重建全量角色材质通过，`HumanoidSecondaryMotionTests`（3/3）+ `RenderReviewCaptureTests`（1/1）全部 **4/4 通过**。
+
+### 下一步建议
+- 可在 Unity Editor 中执行一次 Windows 64 位增量打包（`Builds/Windows/AnimeCS.exe`），在实机中查看 v8 白丝质感与平滑防穿模物理。
+- 后续细节打磨：检查米什缇脚踝处一根 PMX 细飘带骨在快速转身时的权重/惯性，以及持续收集或制作更多鸣潮/原神级高质量 RPG 动作片段（如受击、冲刺起跑/急停、多段待机表演）。
+
+---
+
+## 七、2026-11-28 v9 二次元皮肤“肉感”SSS、男漂泊者全管线预处理、米什缇发丝高光修复与手部解剖动作升级
+
+1. **皮肤“肉感”与发丝/丝袜材质精细化（未改核心 Shader，纯贴图/预设/模型预处理解决）**：
+   - [DanbaidongLookMaps.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongLookMaps.cs)：
+     * 重做 `FaceRamp` 与 `SkinRamp` 暖珊瑚桃粉血色 SSS 过渡带（`SkinRamp` 含微弱丝绒漫反射光泽 `0.016`，消除硬塑料与死灰泥质感）；
+     * 在 `GetOrCreatePBRMask()` 中为原生 UE/GFL2 `*_RMO.png` 增加皮肤/白丝清洗逻辑（`Metallic = 0`、`Smoothness <= 0.18`），保留锁骨与指缝 AO 的同时彻底杜绝米什缇皮肤出现油亮塑料感；
+     * 升级 512×512 `AnimeHairSpec.png` 为更纤细的多频丝绸发丝天使环，并新增 `EstimateHairSpecColor()` 按发色明度自适配高光（黑发冷银柔光、浅紫发丁香丝光）；
+     * 柔化皮肤描边色 `(0.48, 0.37, 0.37)` 与线宽 (`0.48`)，白丝 `WhiteStockingsRamp` 增强阴影边缘暖肉透肤感。
+   - [DanbaidongMaterialPreset.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongMaterialPreset.cs)：
+     * 修复 **米什缇发顶扁平灰横条** 根因：新增 `PreferCylindricalHairSpec`，对经 Blender 柱面 UV1 投影的头发强制使用柱面 `AnimeHairSpec.png`（不再拿 UV0 布局的原生 `Mishty_Hair_17_HairSpec.png` 错位采样）；
+     * 调优 `Skin` 曲率阴影包裹（`_ShadowOffset = 0.44`、`_ShadowSmoothNdotL = 0.11`、`_ShadowStrength = 0.84`、`_Smoothness = 0.11`、`_IndirSpecIntensity = 0.055`）与柔和暖桃边缘光，显著提升四肢/锁骨/手指体积肉感。
+
+2. **补齐男漂泊者 (`Aegis_Rover`) 完整 DanbaidongRP 预处理 & 流萤皮肤/白袜拆分**：
+   - [danbaidong_character_prep.py](file:///E:/project/AnimeCS/ArtSource/Blender/danbaidong_character_prep.py)：
+     * 新增 `rover` 与 `firefly` 预处理配置，支持自动保留嵌入动画并规范化剥离重复 `Skeleton|` 前缀（保留 `Rover.fbx` 全部 19 组原生动画与 `Firefly.fbx` 全部 BlendShape）；
+     * 为 **男漂泊者** 拆分 `Rover_Lash`（995 面）与 `Rover_Skin`（258 面：裸露右前臂与脖颈），应用强柔化脸部球形法线（`0.42`，彻底消除下颌线多边形硬切阴影）、柱面头发 UV1、顶点色光滑描边，并生成 `RoverFaceSDF.png` 与 `RoverFace.txt`；
+     * 为 **流萤** 从 `Firefly_T00` 拆分 `Firefly_Skin`（3,672 面：双手、全部手指/指甲、脖颈、大腿）与 `Firefly_Stockings`（1,254 面：过膝白袜），彻底解决此前手部呈灰塑料假手的问题。
+   - [CharacterShading.cs](file:///E:/project/AnimeCS/Assets/Editor/CharacterShading.cs)、[CastArtImport.cs](file:///E:/project/AnimeCS/Assets/Editor/CastArtImport.cs)、[DanbaidongCharacterSetupTool.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongCharacterSetupTool.cs)、[CharacterFringeBake.cs](file:///E:/project/AnimeCS/Assets/Editor/CharacterFringeBake.cs)、[CharacterOutlineImport.cs](file:///E:/project/AnimeCS/Assets/Editor/CharacterOutlineImport.cs)、[ShowcaseEyelids.cs](file:///E:/project/AnimeCS/Assets/Editor/ShowcaseEyelids.cs)、[AnimeShowcaseBake.cs](file:///E:/project/AnimeCS/Assets/Editor/AnimeShowcaseBake.cs)：
+     * 为男漂泊者补齐 `Rover_T01 -> Eye`、`Rover_Lash -> Lash`、`Rover_Skin -> Skin`、`RoverFringe.asset` 刘海投影与 `ShowcaseBlink` 闭眼动画绑定。
+
+3. **边缘物理微调 + 解剖学自然手部动作升级**：
+   - [HumanoidSecondaryMotion.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/HumanoidSecondaryMotion.cs)：加粗小腿胶囊间隙并针对膝下/脚踝小飘带与鞋带链应用高刚度低摆幅阻尼（`swing <= 4.5°`, `inertia *= 0.22`），进一步收紧鬓角与叶骨摆幅。
+   - [anime_showcase_motions.py](file:///E:/project/AnimeCS/ArtSource/Blender/anime_showcase_motions.py)：修正手指弯曲轴从世界 `+X` 改为**手部局部掌心屈曲轴**（`hand_rot @ (0, ±1, 0)`）并引入自然指序递增弯度（食指轻展、无名指小指柔卷，跑步握拳自然收拢），重烘 `AnimeShowcaseMotions.fbx` 与 `AnimeShowcase.controller`。
+
+4. **通用入库 SOP 沉淀 & 全量验证**：
+   - 已将完整的新模型逐项后处理规范写入 [DanbaidongRP_Portable_Pipeline.md](file:///E:/project/AnimeCS/Design/DanbaidongRP_Portable_Pipeline.md) 第三节，便于后续新项目导入任意模型直接复用。
+   - [RenderReviewCaptureTests.cs](file:///E:/project/AnimeCS/Assets/Tests/PlayMode/RenderReviewCaptureTests.cs) 扩展纳入 `rover`（全 4 角色 × 棚拍/日光/逆光/漫步/跑动/转身/眨眼共 28 帧实机取证），`HumanoidSecondaryMotionTests`（3/3）+ `RenderReviewCaptureTests`（1/1）全部 **4/4 通过**。
+
+---
+
+## 八、2026-11-28 v10 灵活受光变宽描边、丝绒天使环、3D 面部立体感与跑动裙摆防穿模精修
+
+1. **启用 DanbaidongRP 受光消隐灵活描边 + 曲率/高度/开放边变宽顶点色（对标官方 Suomi 样例）**：
+   - 根因定位：`CharacterOutline.shader` 中 `directThreshold = saturate(0.8 - _OutlineDirectLightingOffset)`，此前 `_OutlineDirectLightingOffset = -0.20` 导致阈值锁死在 `1.0` 从而完全关闭了受光侧描边消隐；且 `_OutlineColor.a = 0.90` 覆盖了本地贴图色彩，叠加平坦顶点色 Alpha 造成全边缘均等线框感。
+   - 修复：
+     * [DanbaidongMaterialPreset.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongMaterialPreset.cs)：将 `_OutlineDirectLightingOffset` 校准为 `0.58`（脸/皮肤）/ `0.48`（发/布）并配暖调受光增亮色，使亮面轮廓自然融光变淡、暗面轮廓保持利落立体；
+     * [DanbaidongLookMaps.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongLookMaps.cs)：`EstimateOutlineColor()` 将 `_OutlineColor.a` 调至 `0.54–0.72`，让描边自然吸入各区域局部贴图原色；
+     * [danbaidong_character_prep.py](file:///E:/project/AnimeCS/ArtSource/Blender/danbaidong_character_prep.py)：升级顶点色 Alpha 烘焙——脸部五官内部柔滑过渡至下颌线/耳缘（`0 -> 0.58`），发顶圆顶轻细（`0.44x`）而发梢/下摆利落（`1.0x`），布料单层开放边（如百褶裙底边）自动收细至 `0.32x` 消除纸片黑边。
+
+2. **柔和丝绸天使环 + 遗留未预处理模型发丝高光兜底**：
+   - [DanbaidongLookMaps.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongLookMaps.cs)：重绘 `AnimeHairSpec.png` 为宽柔和羽化天使环并在 `v > 0.72` 发旋区域完全淡出，彻底消除俯视发旋放射状白条；
+   - [danbaidong_character_prep.py](file:///E:/project/AnimeCS/ArtSource/Blender/danbaidong_character_prep.py)：将头发柱面 UV1 中心略下移至 `eye_z + 0.046`，让莉莉头纱下方的发丝天使环清晰自然；
+   - [DanbaidongMaterialPreset.cs](file:///E:/project/AnimeCS/Assets/Editor/DanbaidongCharacterPipeline/DanbaidongMaterialPreset.cs)：对尚未经过 Blender 柱面 UV1 预处理的遗留角色（如莫宁）自动压柔 `_SpecColor (0.28x)` 与 `_AnisotropicSlide (0.04)`，消除 UV0 错位碎块高光。
+
+3. **3D 手办级面部立体感增强（保持零硬色块、零塑料感）**：
+   - 修复 `FaceSDF.png` G/B 通道此前峰值 `0.55` 导致 `PBRToonFace` 鼻尖微高光 `step(1 - faceSpecStep, b)` 恒为 0 的问题（提升至 `0.88` 并增强鼻梁/颧骨/眼眶柔和地形过渡）；
+   - 保持 `_ShadowSmoothNdotL = 0.11` 丝绒过渡不变，温和提升 `_FaceFormWeight = 0.46`、`_FringeShadowWeight = 0.50`、`_NoseSpecColor.a = 0.16` 与 `FaceRamp` 立体明暗跨度，同时适度收敛环境漫反射填充（`0.34–0.38`），让男漂泊者/莉莉/米什缇面部拥有真实的立体体积感与刘海层次。
+
+4. **彻底修复莉莉跑动时大腿穿透前裙摆**：
+   - [SecondaryMotionSolver.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/SecondaryMotionSolver.cs) & [HumanoidSecondaryMotion.cs](file:///E:/project/AnimeCS/Assets/StylizedCharacters/Runtime/HumanoidSecondaryMotion.cs)：为腰臀裙摆链标记 `IsSkirt`（提高静止碰撞体余量下限至 `0.78`、加厚大腿前侧碰撞胶囊、并在主动碰撞推出时给予最高 `54°` 避让余量，同时保持自由惯性摆动沉稳且所有发束单步转角仍严格受限），已通过 `HumanoidSecondaryMotionTests`（3/3）+ `RenderReviewCaptureTests`（1/1）全部 **4/4 验证**。
+
+---
+
+## v15 — DX12 默认开光追/切角防闪烁 + 莉莉头巾凝滞角修复 + 索米 5 角色展示阵容接入
+
+### 1. 改动文件
+- `Assets/Scripts/Presentation/Lobby/RenderReviewStage.cs` & `Packages/com.unity.render-pipelines.danbaidong/Runtime/ScreenSpaceLighting/ScreenSpaceDirectionalShadowsPass.cs` — 修复 `Select()` 中 `PerObjectShadowProjector.CollectRenderers()` 在角色未激活时调用导致漏收集的问题；新增零 GC 的 2 帧 DXR 重武装机制（进入、切角、缩放时自动清空 RTAS 并稳定蒙皮 2 帧再恢复 DXR），并在光追开关切换时主动释放并以 RenderGraph `clearOnFirstUse` 清空 `RaytracedShadow` / `RaytracedShadowMoments` 双缓冲历史。
+- `ArtSource/Blender/danbaidong_character_prep.py` & `Assets/Content/Art/Characters/Aegis_Lily/Lily.fbx` — 实测定位莉莉护士头巾（`Lily_T07`）最低尖角（`z=1.286m`）受 `SpringHair_Head_02_1` 驱动，原骨端低于实际布料下摆约 `20cm` 导致下摆尖角僵硬凝滞；已将骨端回收到真实下摆位置（零拓扑/UV/权重破坏）。
+- `ArtSource/Blender/import_pmx_to_danbaidong.py`, `Assets/Content/Art/Characters/GFL2_Suomi/`, `Assets/Editor/*`, `Assets/Tests/PlayMode/*` — `find_matching_map()` 补齐 `Textures/normalmap/` 扫描以导入少前2 索米全部 6 张原生法线/RMO 贴图，剥离 `Emotions1/2`，保留 656 顶点原生 `ShowcaseBlink` 眨眼、透明叠乘眼影、哑光毛绒 `Fur`、奶油白丝与香槟金发天使环，完整接入 5 角色展示名册（`Rover`, `Lily`, `LilyMain`, `Mishty`, `Suomi`）。
+
+### 2. 定向验证
+- **Unity 5 角色重建**（`LilyMainCatalogSetup.RebuildFiveCharacterRoster`, `-force-d3d11`）：`EXIT=0`。
+- **D3D11 PlayMode**（`HumanoidSecondaryMotionTests` + `RenderReviewTests` + `CaptureReferenceLighting`）：全部通过，并目视验收索米棚拍/日光/走跑/眨眼/俯视天使环及莉莉侧后方头巾动态。
+- **DX12 PlayMode**（`VerifyDx12RayTracingStability`, `-force-d3d12`, RTX 5070）：**1/1 通过**（非暂停默认开启与连续切角 `LilyMain -> Lily -> Suomi` 均无需手动开关光追，`worstFrameLumJump` `0.00008–0.00029`，`2146×1341 @ 1.25×` `msRtOn=4.89ms` vs `msRtOff=4.88ms`）。
+
+---
+
+## v16 / v16b / v16c — 默认参数 + DX12 GUI 防闪烁与眼周修复 + 索米官方飞书对齐 + 柔和展厅 + 三端部署/R2 + 空间清理
+
+### 1. 改动文件
+- `Assets/Scripts/Presentation/Lobby/RenderReviewStage.cs`, `RenderReviewScreen.cs`, `Assets/Settings/RenderReviewVolume.asset`, `Assets/Scripts/Presentation/Match/LocalGame.RenderReview.cs` — 默认描边倍率 `0.20`、Bloom 阈值 `0.75`、Bloom 强度 `0.52`；进入 RenderReview 时隔离主相机 `volumeLayerMask = 0`（阻断主相机与 Editor SceneView 抢占 DXR）；重武装倒计时改由展示相机真实 `RenderPipelineManager.endCameraRendering` 推进 4 帧；舞台升级为参考《白区卫星城4》低饱和灰白/暖石调性的明亮柔和展示厅（未导入原 1.36GB 地图）。
+- `Packages/com.unity.render-pipelines.danbaidong/Shaders/Material/PBRToon/PBRToonFace.shader`, `RaytracingShaderPassVisibility.hlsl`, `CharacterEyelashOutter.shader` — `VisibilityDXR` 跳过 `FLAG_EYELASH` 硬阴影遮挡；`CharacterEyelashOutter` 豁免刘海屏幕阴影变灰并为面部分离睫毛增加 `_LASH_INK_MASK` 仅透墨线裁切，彻底消除开光追时漂泊者/莉莉眼周灰黑多边形块。
+- `ArtSource/Blender/import_pmx_to_danbaidong.py`, `Assets/Content/Art/Characters/GFL2_Suomi/Suomi_Transparent_{EyesPlus,EyeShadow}.png`, `Assets/Editor/CharacterShading.cs`, `DanbaidongMaterialPreset.cs`, `DanbaidongLookMaps.cs` — 对标 DanbaidongRP 官方飞书文档：索米眼部启用视差（`0.143 / 0.8 / 0.2`）与官方 `DanbaidongRP/PBRToon/EyeBlend`（黑底 `One/One` 高光 + 白底 `DstColor/Zero` 柔影）、丝袜 `_StockingsPow=2.2` 与原生法线/RMO、服装/金属/毛绒原生 RMO 与边缘光、金发官方 `HairSpec`（`0.11 / 0.01 / 3 / 0.10`）。
+- `Servers/{Battle,deploy,AssetR2}/`, `Servers/README.md`, `.gitignore` — 整理 Data / Battle / AssetR2 三端一键 VPS 部署脚本 `Servers/deploy/deploy-vps.sh` 与零依赖纯 Python R2 上传工具 `Servers/AssetR2/upload_models_r2.py`（5 角色去重 `258.95 MB / 10 GB`，仓库零明文密钥）。
+
+### 2. 定向验证与清理
+- 已删除 `E:\project\.animecs-{battle-build,battle-check,character-kit-check}-*` 三个遗留克隆目录，E 盘净释放 **22.33 GB**（剩余 **185.34 GB**）。
+- `RebuildDanbaidongCast`：`EXIT=0`；D3D11 PlayMode（`RenderReviewTests` + `CaptureReferenceLighting`）：**2/2 通过**；DX12 PlayMode（`VerifyDx12RayTracingStability`）：**1/1 通过**（默认开启与连续切角 `worstFrameLumJump 0.00004–0.00044`，`minOrbitLum=0.7896`，目视验收索米与漂泊者/莉莉光追眼部特写）。
+- `bash -n Servers/deploy/deploy-vps.sh` & `Servers/Battle/run-battle.sh`：**2/2 通过**；`upload_models_r2.py --dry-run`：**通过**；仓库密钥扫描 `SECRET_CHECK_CLEAN`。

@@ -28,9 +28,10 @@ namespace AnimeCS.Editor
         private static bool ShouldBakeSmoothNormals(string path)
         {
             if (string.IsNullOrEmpty(path)) return false;
-            if (path.StartsWith("Assets/Content/Art/Characters/Ember_Firefly/", StringComparison.Ordinal) ||
-                path.StartsWith("Assets/Content/Art/Characters/Ember_StarTraveler/", StringComparison.Ordinal) ||
-                path.StartsWith("Assets/Content/Art/Characters/Aegis_Lily/", StringComparison.Ordinal))
+            if (path.StartsWith("Assets/Content/Art/Characters/Aegis_Lily/", StringComparison.Ordinal) ||
+                path.StartsWith("Assets/Content/Art/Characters/Aegis_LilyMain/", StringComparison.Ordinal) ||
+                path.StartsWith("Assets/Content/Art/Characters/Aegis_Rover/", StringComparison.Ordinal) ||
+                path.StartsWith("Assets/Content/Art/Characters/GFL2_Mishty/", StringComparison.Ordinal))
                 return true;
 
             // Portable rule: any character folder containing a *FaceSDF.png automatically gets smooth normals baked.

@@ -83,9 +83,9 @@ Material:
     - _FoldoutTex: 0
     - _FoldoutTexEnd: 0
     - _FringeShadowSource: 0
-    - _FringeShadowWeight: 0.55
+    - _FringeShadowWeight: 0.5
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.44
+    - _IndirDiffIntensity: 0.4
     - _IndirDiffUpDirSH: 0.08
     - _IndirSpecCubeWeight: 0.5
     - _IndirSpecIntensity: 0.04
@@ -106,7 +106,7 @@ Material:
     - _SHADOW_RAMP: 1
     - _SceneShadowWeight: 0
     - _ShadowOffset: 0.46
-    - _ShadowSmoothNdotL: 0.48
+    - _ShadowSmoothNdotL: 0.36
     - _ShadowSmoothScene: 0.16
     - _ShadowStrength: 0.72
     - _Smoothness: 0.05

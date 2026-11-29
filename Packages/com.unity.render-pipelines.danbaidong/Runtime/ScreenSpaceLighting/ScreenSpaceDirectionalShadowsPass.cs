@@ -36,6 +36,8 @@ namespace UnityEngine.Rendering.Universal
         private const int c_screenSpaceShadowsTileSize = 16;
 
         // Statics
+        private static readonly uint[] s_ResetIndirectArgs = { 0u, 4u, 1u };
+        private static readonly uint[] s_ResetRaysIndirectArgs = { 0u, 1u, 1u };
 
 
         public ScreenSpaceDirectionalShadowsPass(RenderPassEvent evt, ComputeShader ssDirectionalShadowsCS, ComputeShader shadowDenoiserCS)
@@ -194,13 +196,11 @@ namespace UnityEngine.Rendering.Universal
             passData.numTilesX = RenderingUtils.DivRoundUp(width, c_screenSpaceShadowsTileSize);
             passData.numTilesY = RenderingUtils.DivRoundUp(height, c_screenSpaceShadowsTileSize);
 
-            var bufferSystem = GraphicsBufferSystem.instance;
-            var dispatchIndirectBuffer = bufferSystem.GetGraphicsBuffer<uint>(GraphicsBufferSystemBufferID.ScreenSpaceShadowIndirect, 3, "dispatchIndirectBuffer", GraphicsBuffer.Target.IndirectArguments);
-            passData.dispatchIndirectBuffer = renderGraph.ImportBuffer(dispatchIndirectBuffer);
+            // Per-camera RenderGraph-pooled indirect buffers cleared on the GPU command stream (eliminates DX12 CPU-GPU SetData races & multi-camera flicker)
+            passData.dispatchIndirectBuffer = renderGraph.CreateBuffer(new BufferDesc(3, sizeof(uint), GraphicsBuffer.Target.IndirectArguments) { name = "dispatchIndirectBuffer" });
             passData.tileListBuffer = renderGraph.CreateBuffer(new BufferDesc(passData.numTilesX * passData.numTilesY, sizeof(uint)) { name = "ShadowTileListBuffer" });
 
-            var dispatchRaysIndirectBuffer = bufferSystem.GetGraphicsBuffer<uint>(GraphicsBufferSystemBufferID.RTShadowRaysIndirect, 3, "dispatchRaysIndirectBuffer", GraphicsBuffer.Target.IndirectArguments);
-            passData.dispatchRaysIndirectBuffer = renderGraph.ImportBuffer(dispatchRaysIndirectBuffer);
+            passData.dispatchRaysIndirectBuffer = renderGraph.CreateBuffer(new BufferDesc(3, sizeof(uint), GraphicsBuffer.Target.IndirectArguments) { name = "dispatchRaysIndirectBuffer" });
             passData.raysCoordBuffer = renderGraph.CreateBuffer(new BufferDesc(desc.width * desc.height, sizeof(uint)) { name = "ShadowRaysCoordBuffer" });
 
 
@@ -228,17 +228,22 @@ namespace UnityEngine.Rendering.Universal
 
         }
 
-        private void InitRayTracingPassData(RenderGraph renderGraph, PassData passData, UniversalCameraData cameraData, UniversalResourceData resourceData)
+        private void InitRayTracingPassData(RenderGraph renderGraph, PassData passData, UniversalCameraData cameraData,
+            UniversalResourceData resourceData, HistoryFrameRTSystem historyRTSystem)
         {
             var stack = VolumeManager.instance.stack;
             var volumeSettings = stack.GetComponent<Shadows>();
-            if (volumeSettings == null)
-            {
-                passData.requireRayTracing = false;
-                return;
-            }
+            passData.requireRayTracing &= volumeSettings != null && volumeSettings.rayTracing.value;
 
-            passData.requireRayTracing &= volumeSettings.rayTracing.value;
+            // Each camera owns these buffers only while ray-traced shadows are enabled.
+            bool hasShadowHistory = historyRTSystem.GetCurrentFrameRT(HistoryFrameType.RaytracedShadow) != null;
+            bool hasMomentsHistory = historyRTSystem.GetCurrentFrameRT(HistoryFrameType.RaytracedShadowMoments) != null;
+            bool resetHistory = passData.requireRayTracing ? !hasShadowHistory || !hasMomentsHistory : hasShadowHistory || hasMomentsHistory;
+            if (resetHistory)
+            {
+                historyRTSystem.ReleaseHistoryFrameRT(HistoryFrameType.RaytracedShadow);
+                historyRTSystem.ReleaseHistoryFrameRT(HistoryFrameType.RaytracedShadowMoments);
+            }
 
             if (passData.requireRayTracing)
             {
@@ -282,8 +287,7 @@ namespace UnityEngine.Rendering.Universal
 
 
                 // Import history texture.
-                var historyRTSystem = HistoryFrameRTSystem.GetOrCreate(cameraData.camera);
-                RTHandle prevCamDepthTexture = historyRTSystem?.GetPreviousFrameRT(HistoryFrameType.Depth);
+                RTHandle prevCamDepthTexture = historyRTSystem.GetPreviousFrameRT(HistoryFrameType.Depth);
                 if (prevCamDepthTexture == null)
                 {
                     passData.prevCameraDepthTexture = resourceData.cameraDepthTexture;
@@ -295,16 +299,18 @@ namespace UnityEngine.Rendering.Universal
 
                 RTHandle tracedShadowTexture, prevTracedShadowTexture;
                 ReAllocatedTracedShadowTextureIfNeeded(historyRTSystem, cameraData, desc, out tracedShadowTexture, out prevTracedShadowTexture);
-                passData.tracedShadowTex = renderGraph.ImportTexture(tracedShadowTexture);
-                passData.prevTracedShadowTex = renderGraph.ImportTexture(prevTracedShadowTexture);
+                var shadowImport = new ImportResourceParams { clearOnFirstUse = resetHistory, clearColor = Color.white };
+                passData.tracedShadowTex = renderGraph.ImportTexture(tracedShadowTexture, shadowImport);
+                passData.prevTracedShadowTex = renderGraph.ImportTexture(prevTracedShadowTexture, shadowImport);
 
 
                 var shadowMomentsDesc = desc;
                 shadowMomentsDesc.colorFormat = RenderTextureFormat.RGB111110Float;
                 RTHandle shadowMomentsTexture, prevshadowMomentsTexture;
                 ReAllocatedShadowMomentsTextureIfNeeded(historyRTSystem, cameraData, shadowMomentsDesc, out shadowMomentsTexture, out prevshadowMomentsTexture);
-                passData.shadowMomentsTex = renderGraph.ImportTexture(shadowMomentsTexture);
-                passData.prevShadowMomentsTex = renderGraph.ImportTexture(prevshadowMomentsTexture);
+                var momentsImport = new ImportResourceParams { clearOnFirstUse = resetHistory, clearColor = Color.clear };
+                passData.shadowMomentsTex = renderGraph.ImportTexture(shadowMomentsTexture, momentsImport);
+                passData.prevShadowMomentsTex = renderGraph.ImportTexture(prevshadowMomentsTexture, momentsImport);
 
                 var meanVarianceDesc = desc;
                 meanVarianceDesc.colorFormat = RenderTextureFormat.RG32;
@@ -318,6 +324,9 @@ namespace UnityEngine.Rendering.Universal
 
             bool needDenoiser = data.enableDenoiser && data.rayTracingDirShadowPenumbra != 0;
             bool needEAWFilter = data.enableEAWBlur;
+
+            cmd.SetBufferData(data.dispatchIndirectBuffer, s_ResetIndirectArgs);
+            cmd.SetBufferData(data.dispatchRaysIndirectBuffer, s_ResetRaysIndirectArgs);
 
             using (new ProfilingScope(cmd, m_SSDS_RTRT_ClassifyTiles_ProfilingSampler))
             {
@@ -407,6 +416,7 @@ namespace UnityEngine.Rendering.Universal
             var cmd = context.cmd;
 
             cmd.SetComputeFloatParam(data.cs, ShaderConstants._CamHistoryFrameCount, data.camHistoryFrameCount);
+            cmd.SetBufferData(data.dispatchIndirectBuffer, s_ResetIndirectArgs);
 
             // BuildIndirect
             using (new ProfilingScope(cmd, m_SSDSClassifyTilesProfilingSampler))
@@ -467,7 +477,7 @@ namespace UnityEngine.Rendering.Universal
 
                 // Ray Tracing
                 passData.requireRayTracing = cameraData.supportedRayTracing && cameraData.rayTracingSystem.GetRayTracingState();
-                InitRayTracingPassData(renderGraph, passData, cameraData, resourceData);
+                InitRayTracingPassData(renderGraph, passData, cameraData, resourceData, historyRTSystem);
                 shadowData.rayTracingShadowsEnabled = passData.requireRayTracing;
 
                 // Setup passData
@@ -484,6 +494,7 @@ namespace UnityEngine.Rendering.Universal
                 builder.UseBuffer(passData.raysCoordBuffer, AccessFlags.ReadWrite);
                 if (passData.requireRayTracing)
                 {
+                    builder.UseBuffer(passData.dispatchRaysIndirectBuffer, AccessFlags.ReadWrite);
                     builder.UseTexture(passData.tracedShadowTex, AccessFlags.ReadWrite);
                     builder.UseTexture(passData.prevTracedShadowTex, AccessFlags.ReadWrite);
                     builder.UseTexture(passData.shadowMomentsTex, AccessFlags.ReadWrite);

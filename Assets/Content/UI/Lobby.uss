@@ -341,9 +341,26 @@
     background-color:rgba(17,25,35,.78); border-radius:4px; color:#c0cede; font-size:11px;
 }
 .render-review .review-controls {
-    width:224px; flex-shrink:0; margin-left:12px; padding:12px;
+    width:244px; flex-shrink:0; margin-left:12px; padding:12px;
     border-width:1px; border-color:#2c3b4e; border-radius:8px; background-color:#182332;
 }
+.render-review .review-foldout { margin-bottom:10px; }
+.render-review .review-foldout > .unity-foldout__toggle { margin-bottom:4px; }
+.render-review .review-foldout .unity-foldout__text { color:#d2e2f2; font-size:12px; -unity-font-style:bold; }
+.render-review .review-foldout .unity-foldout__content { margin-left:4px; }
+.render-review .review-field { margin:4px 0 6px 0; }
+.render-review .review-field Label { color:#a6bad0; font-size:11px; min-width:68px; }
+.render-review .review-field .unity-base-popup-field__input {
+    background-color:#243246; border-width:1px; border-color:#3b4c62; border-radius:4px;
+    color:#edf4fc; font-size:11px; padding:2px 6px;
+}
+.render-review .review-field .unity-base-popup-field__text { color:#edf4fc; font-size:11px; }
+.render-review .review-toggle { margin:6px 0 2px 0; }
+.render-review .review-toggle Label { color:#d2e2f2; font-size:11px; min-width:86px; }
+.render-review .review-apply { margin:6px 0 4px 0; background-color:#2b5c74; border-color:#5395b5; -unity-font-style:bold; }
+.render-review .review-apply:hover { background-color:#36728f; }
+.render-review .review-graphics-readout { color:#9ed2e6; font-size:11px; margin:2px 0 4px 0; }
+.render-review .review-graphics-note { color:#7f96ad; font-size:10px; white-space:normal; margin-bottom:4px; }
 .render-review .review-group { margin-bottom:12px; }
 .render-review .review-group-title { font-size:12px; color:#a6bad0; -unity-font-style:bold; margin-bottom:6px; }
 .render-review .review-row { flex-direction:row; margin-bottom:3px; }

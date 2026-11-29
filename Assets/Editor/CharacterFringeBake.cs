@@ -11,9 +11,10 @@ namespace AnimeCS.Editor
             string name = Path.GetFileNameWithoutExtension(modelPath);
             string explicitHair = name switch
             {
-                "Firefly" => "Firefly_T02",
-                "StarTraveler" => "StarTraveler_T12",
                 "Lily" => "Lily_T05",
+                "LilyMain" => "LilyMain_HairBangs",
+                "Rover" => "Rover_T04",
+                "Suomi" => "Suomi_Hair",
                 _ => null
             };
             string folder = Path.GetDirectoryName(modelPath).Replace('\\', '/');

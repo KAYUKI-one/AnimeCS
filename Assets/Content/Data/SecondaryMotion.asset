@@ -14,37 +14,37 @@ MonoBehaviour:
   m_EditorClassIdentifier: StylizedCharacters.Runtime::StylizedCharacters.SecondaryMotionProfile
   simulationRate: 120
   iterations: 6
-  fadeInSeconds: 0.12
-  gravity: {x: 0, y: -0.65, z: 0}
+  fadeInSeconds: 0.14
+  gravity: {x: 0, y: -1.35, z: 0}
   hair:
-    stiffness: 340
-    dampingAt60Hz: 0.42
-    inertia: 0.48
-    swingDegrees: 22
-    angularSpeed: 360
-    travelSpeed: 2.6
-    radiusScale: 0.18
-  skirt:
-    stiffness: 420
-    dampingAt60Hz: 0.52
-    inertia: 0.40
-    swingDegrees: 22
-    angularSpeed: 320
-    travelSpeed: 2.2
-    radiusScale: 0.18
-  sleeve:
-    stiffness: 410
-    dampingAt60Hz: 0.5
-    inertia: 0.39
+    stiffness: 155
+    dampingAt60Hz: 0.3
+    inertia: 0.44
     swingDegrees: 24
-    angularSpeed: 330
+    angularSpeed: 240
     travelSpeed: 2
+    radiusScale: 0.16
+  skirt:
+    stiffness: 205
+    dampingAt60Hz: 0.38
+    inertia: 0.36
+    swingDegrees: 26
+    angularSpeed: 220
+    travelSpeed: 1.8
+    radiusScale: 0.16
+  sleeve:
+    stiffness: 215
+    dampingAt60Hz: 0.42
+    inertia: 0.34
+    swingDegrees: 22
+    angularSpeed: 220
+    travelSpeed: 1.6
     radiusScale: 0.13
   ribbon:
-    stiffness: 285
-    dampingAt60Hz: 0.32
-    inertia: 0.59
-    swingDegrees: 41
-    angularSpeed: 410
-    travelSpeed: 3.6
+    stiffness: 130
+    dampingAt60Hz: 0.26
+    inertia: 0.52
+    swingDegrees: 36
+    angularSpeed: 260
+    travelSpeed: 2.6
     radiusScale: 0.13

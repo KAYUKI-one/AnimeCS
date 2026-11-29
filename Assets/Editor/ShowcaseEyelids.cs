@@ -16,8 +16,10 @@ namespace AnimeCS.Editor
             switch (renderer.name)
             {
                 case "LilyBody": eye = "Lily_T00"; face = "Lily_T01"; inner = .011f; outer = .073f; break;
-                case "FireflyBody": eye = "Firefly_Eye"; face = "Firefly_T01"; inner = .010f; outer = .071f; break;
+                case "LilyMainBody": eye = "LilyMain_Eye"; face = "LilyMain_Face"; inner = .011f; outer = .073f; break;
                 case "MishtyBody": eye = "Mishty_Eye_01"; face = "Mishty_Face_00"; inner = .009f; outer = .069f; break;
+                case "SuomiBody": eye = "Suomi_EyeWhite"; face = "Suomi_Face"; inner = .012f; outer = .065f; break;
+                case "RoverBody": eye = "Rover_T01"; face = "Rover_T02"; inner = .012f; outer = .062f; break;
                 default: return;
             }
             var slots = renderer.sharedMaterials;

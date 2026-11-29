@@ -120,3 +120,6 @@ InitTestScene*.unity*
 /Servers/**/bin/
 /Servers/**/obj/
 /Servers/**/__pycache__/
+/Servers/**/.env
+/Servers/**/secrets.*
+/Servers/deploy/output/

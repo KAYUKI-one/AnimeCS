@@ -26,7 +26,7 @@ namespace AnimeCS.Tests
             yield return SceneManager.LoadSceneAsync(GameplayScene);
             var roster = ReadSceneCatalog().SeatOutfits.Select(outfit => outfit.Character).Distinct().ToArray();
             Assert.That(roster.Select(character => character.name), Is.EquivalentTo(new[]
-                { "Rover", "Lily", "Mishty", "Mornye", "Michele", "Flor", "StarTraveler", "Firefly", "Nora" }));
+                { "Rover", "Lily", "LilyMain", "Mishty", "Suomi" }));
             var unsupported = new GameObject("No humanoid");
             try { Assert.That(HumanoidSecondaryMotion.Attach(unsupported), Is.Null); }
             finally { Object.Destroy(unsupported); }
@@ -83,7 +83,7 @@ namespace AnimeCS.Tests
         {
             yield return SceneManager.LoadSceneAsync(GameplayScene);
             var character = ReadSceneCatalog().SeatOutfits.Select(outfit => outfit.Character)
-                .First(definition => definition.name == "Mornye");
+                .First(definition => definition.name == "Lily");
             var driven = Object.Instantiate(character.Model);
             var control = Object.Instantiate(character.Model);
             var drivenMesh = new Mesh();
@@ -197,7 +197,7 @@ namespace AnimeCS.Tests
         {
             yield return SceneManager.LoadSceneAsync(GameplayScene);
             var character = ReadSceneCatalog().SeatOutfits.Select(outfit => outfit.Character)
-                .First(definition => definition.name == "Flor");
+                .First(definition => definition.name == "Mishty");
             var rig = Object.Instantiate(character.Model);
             var originalStep = Time.captureDeltaTime;
             try
@@ -413,5 +413,84 @@ namespace AnimeCS.Tests
         }
 
         private static void AssertFinite(Vector3 value) => Assert.That(float.IsFinite(value.sqrMagnitude), Is.True, value.ToString());
+
+        [UnityTest]
+        public IEnumerator MultiLayerSkirtPreservesRadialShellAndLiftsSmoothlyWithForwardLeg()
+        {
+            yield return SceneManager.LoadSceneAsync(GameplayScene);
+            var roster = ReadSceneCatalog().SeatOutfits.Select(outfit => outfit.Character)
+                .Where(definition => definition && definition.Model).ToArray();
+            var character = roster.FirstOrDefault(definition => definition.name == "LilyMain") ??
+                roster.FirstOrDefault(definition => definition.name == "Lily");
+            Assert.That(character, Is.Not.Null, "LilyMain or Lily must have a model");
+            var rig = Object.Instantiate(character.Model);
+            float previousCapture = Time.captureDeltaTime;
+            float previousScale = Time.timeScale;
+            try
+            {
+                Time.timeScale = 1f;
+                Time.captureDeltaTime = 1f / 60f;
+                var animator = StaticAnimator(rig);
+                var hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                var leftThigh = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                Assert.That(hips, Is.Not.Null);
+                Assert.That(leftThigh, Is.Not.Null);
+                var restThigh = leftThigh.localRotation;
+                var swingAxis = leftThigh.parent.InverseTransformDirection(-animator.transform.right);
+                var motion = HumanoidSecondaryMotion.Attach(rig);
+                Assert.That(motion, Is.Not.Null);
+                yield return null;
+
+                float HorizontalRadius(Vector3 tip) => Vector3.ProjectOnPlane(tip - hips.position, animator.transform.up).magnitude;
+
+                var bones = rig.GetComponentsInChildren<SpringBone>();
+                Assert.That(bones, Is.Not.Empty);
+                var previous = new Vector3[bones.Length];
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    previous[i] = bones[i].CurrentTipPosition;
+                    AssertFinite(previous[i]);
+                }
+
+                // Use the solver's skirt classification for both rigs, including unnamed garment panels.
+                const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+                var joints = (IEnumerable)typeof(HumanoidSecondaryMotion).GetField("_joints", fields).GetValue(motion);
+                var skirtShell = new HashSet<SpringBone>();
+                foreach (var joint in joints)
+                {
+                    var jointType = joint.GetType();
+                    if (!(bool)jointType.GetField("IsSkirt", fields).GetValue(joint)) continue;
+                    var spring = (SpringBone)jointType.GetField("Spring", fields).GetValue(joint);
+                    if (HorizontalRadius(spring.CurrentTipPosition) > 0.06f)
+                        skirtShell.Add(spring);
+                }
+                Assert.That(skirtShell, Is.Not.Empty, "skirt shell spring bones");
+
+                const int frames = 24;
+                for (int frame = 1; frame <= frames; frame++)
+                {
+                    float angle = 38f * (0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * frame / frames));
+                    leftThigh.localRotation = Quaternion.AngleAxis(angle, swingAxis) * restThigh;
+                    yield return null;
+
+                    for (int i = 0; i < bones.Length; i++)
+                    {
+                        var spring = bones[i];
+                        var tip = spring.CurrentTipPosition;
+                        AssertFinite(tip);
+                        Assert.That(Vector3.Distance(previous[i], tip), Is.LessThan(0.15f), spring.name);
+                        if (skirtShell.Contains(spring))
+                            Assert.That(HorizontalRadius(tip), Is.GreaterThanOrEqualTo(0.04f), spring.name);
+                        previous[i] = tip;
+                    }
+                }
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+                Time.timeScale = previousScale;
+                Object.Destroy(rig);
+            }
+        }
     }
 }

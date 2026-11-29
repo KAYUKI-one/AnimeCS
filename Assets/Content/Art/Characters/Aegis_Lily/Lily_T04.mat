@@ -417,10 +417,10 @@ Material:
     - _IDMaskPrior7: 0
     - _IDMaskPrior8: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.4
+    - _IndirDiffIntensity: 0.34
     - _IndirDiffUpDirSH: 0.08
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.38
+    - _IndirSpecIntensity: 0.26
     - _Invisible: 0
     - _LightMaxLimit: 1.15
     - _LightMinLimit: 0.29
@@ -494,11 +494,11 @@ Material:
     - _OutlineBlendOpAlpha: 0
     - _OutlineBlendOpAlphaFA: 4
     - _OutlineBlendOpFA: 4
-    - _OutlineClampScale: 0.62
+    - _OutlineClampScale: 0.65
     - _OutlineColorMask: 15
     - _OutlineCull: 1
     - _OutlineDeleteMesh: 0
-    - _OutlineDirectLightingOffset: -0.2
+    - _OutlineDirectLightingOffset: 0.48
     - _OutlineDisableInVR: 0
     - _OutlineDstBlend: 0
     - _OutlineDstBlendAlpha: 10
@@ -585,7 +585,7 @@ Material:
     - _ShadowOffset: 0.42
     - _ShadowPostAO: 0
     - _ShadowReceive: 0.65
-    - _ShadowSmoothNdotL: 0.36
+    - _ShadowSmoothNdotL: 0.34
     - _ShadowSmoothScene: 0.16
     - _ShadowStrength: 0.84
     - _ShadowStrengthMaskLOD: 0
@@ -724,8 +724,8 @@ Material:
     - _MatCap2ndColor: {r: 1, g: 1, b: 1, a: 1}
     - _MatCapBlendUV1: {r: 0, g: 0, b: 0, a: 0}
     - _MatCapColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OutlineColor: {r: 0.18236478, g: 0.22377643, b: 0.31170583, a: 0.9}
-    - _OutlineDirectLightingColor: {r: 1, g: 0.98, b: 1, a: 0.38}
+    - _OutlineColor: {r: 0.16210204, g: 0.1989124, b: 0.27707186, a: 0.62}
+    - _OutlineDirectLightingColor: {r: 0.42, g: 0.4, b: 0.44, a: 0.32}
     - _OutlineLitColor: {r: 1, g: 0.19999996, b: 0, a: 0}
     - _OutlinePunctualLightingColor: {r: 1, g: 1, b: 1, a: 0.5}
     - _OutlineTexHSVG: {r: 0, g: 1, b: 1, a: 2}

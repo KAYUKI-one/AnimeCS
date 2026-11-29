@@ -18,6 +18,7 @@ namespace DanbaidongRP.CharacterPipeline.Editor
         Leather,
         Metal,
         Stockings,
+        WhiteStockings,
         Transparent
     }
 
@@ -41,7 +42,8 @@ namespace DanbaidongRP.CharacterPipeline.Editor
         public static Texture2D GetOrCreateRamp(
             DanbaidongSurfaceRole role,
             string folder = DefaultLookDevFolder,
-            bool forceRegenerate = false)
+            bool forceRegenerate = false,
+            bool useSuomiSkinPalette = false)
         {
             Directory.CreateDirectory(folder);
             string name = role switch
@@ -54,9 +56,10 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                 DanbaidongSurfaceRole.Metal => "MetalRamp",
                 DanbaidongSurfaceRole.Leather => "LeatherRamp",
                 DanbaidongSurfaceRole.Stockings => "StockingsRamp",
+                DanbaidongSurfaceRole.WhiteStockings => "WhiteStockingsRamp",
                 _ => "ClothRamp"
             };
-            string path = $"{folder}/{name}.png";
+            string path = $"{folder}/{(useSuomiSkinPalette ? "Suomi" : "")}{name}.png";
             if (!forceRegenerate)
             {
                 var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
@@ -72,24 +75,15 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             {
                 case DanbaidongSurfaceRole.Face:
                 case DanbaidongSurfaceRole.Lash:
-                    // Airy translucent porcelain anime face (Azur Promilia / Suomi reference):
-                    // ultra-soft cool-rosy shadow (zero harsh orange/salmon contrast!) + subtle peach SSS terminator.
-                    deepShadow = new Color(0.83f, 0.69f, 0.72f, 1f);
-                    midShadow  = new Color(0.90f, 0.76f, 0.76f, 1f);
-                    sssBand    = new Color(0.94f, 0.80f, 0.77f, 1f);
-                    litColor   = Color.white;
-                    specPeak   = 0.0f;
-                    specPower  = 4.0f;
-                    break;
-
                 case DanbaidongSurfaceRole.Skin:
-                    // Powdery soft anime skin: gentle rose-lavender shadow + creamy peach rolloff, zero burnt-orange or plastic spec.
-                    deepShadow = new Color(0.82f, 0.68f, 0.71f, 1f);
-                    midShadow  = new Color(0.89f, 0.75f, 0.75f, 1f);
-                    sssBand    = new Color(0.94f, 0.80f, 0.77f, 1f);
+                    // Share the diffuse palette across the face and neck to avoid a seam at the jaw.
+                    deepShadow = useSuomiSkinPalette ? new Color(.87f, .82f, .86f) : new Color(.85f, .72f, .75f);
+                    midShadow  = useSuomiSkinPalette ? new Color(.95f, .88f, .90f) : new Color(.93f, .81f, .81f);
+                    sssBand    = useSuomiSkinPalette ? new Color(.99f, .92f, .92f) : new Color(.99f, .88f, .86f);
                     litColor   = Color.white;
-                    specPeak   = 0.0f;
-                    specPower  = 4.0f;
+                    specPeak   = role == DanbaidongSurfaceRole.Skin ? 0.008f : 0f;
+                    specPower  = 3.6f;
+                    specTint   = new Color(1.00f, 0.94f, 0.92f, 1f);
                     break;
 
                 case DanbaidongSurfaceRole.Hair:
@@ -103,24 +97,35 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                     break;
 
                 case DanbaidongSurfaceRole.Eye:
-                    // Crisp luminous anime eyes.
-                    deepShadow = new Color(0.82f, 0.81f, 0.91f, 1f);
-                    midShadow  = new Color(0.91f, 0.90f, 0.96f, 1f);
-                    sssBand    = new Color(0.98f, 0.97f, 1.00f, 1f);
+                    // Luminous warm-ivory anime eyes harmonized with porcelain face skin across all view angles (zero grey sclera shift!).
+                    deepShadow = new Color(0.91f, 0.88f, 0.91f, 1f);
+                    midShadow  = new Color(0.95f, 0.93f, 0.95f, 1f);
+                    sssBand    = new Color(0.99f, 0.98f, 0.99f, 1f);
                     litColor   = Color.white;
-                    specPeak   = 0.06f;
-                    specPower  = 3.0f;
+                    specPeak   = 0.0f;
+                    specPower  = 4.0f;
                     break;
 
                 case DanbaidongSurfaceRole.Stockings:
-                    // Sheer stockings: soft violet shadow + gentle silky satin highlight.
-                    deepShadow = new Color(0.58f, 0.54f, 0.74f, 1f);
-                    midShadow  = new Color(0.75f, 0.71f, 0.86f, 1f);
-                    sssBand    = new Color(0.92f, 0.87f, 0.95f, 1f);
+                    // Sheer dark/black stockings (黑丝): rich cool-violet shadow + subtle nylon sheen.
+                    deepShadow = new Color(0.52f, 0.48f, 0.66f, 1f);
+                    midShadow  = new Color(0.70f, 0.66f, 0.82f, 1f);
+                    sssBand    = new Color(0.90f, 0.84f, 0.93f, 1f);
                     litColor   = Color.white;
-                    specPeak   = 0.05f;
-                    specPower  = 3.2f;
-                    specTint   = new Color(0.96f, 0.91f, 1.0f, 1f);
+                    specPeak   = 0.045f;
+                    specPower  = 3.4f;
+                    specTint   = new Color(0.95f, 0.92f, 1.0f, 1f);
+                    break;
+
+                case DanbaidongSurfaceRole.WhiteStockings:
+                    // Sheer pearl-white silk stockings (白丝, WuWa reference):
+                    // physically conserved soft lavender-ivory shadow + delicate warm skin transition (zero chalky blow-out!).
+                    deepShadow = new Color(0.80f, 0.76f, 0.85f, 1f);
+                    midShadow  = new Color(0.90f, 0.87f, 0.93f, 1f);
+                    sssBand    = new Color(0.97f, 0.94f, 0.96f, 1f);
+                    litColor   = Color.white;
+                    specPeak   = 0.0f;
+                    specPower  = 4.0f;
                     break;
 
                 case DanbaidongSurfaceRole.Metal:
@@ -159,21 +164,26 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             const int height = 16; // 4 bands of 4px each: band 0 [0..3] (y=0.125), band 1 [4..7] (y=0.375)
             var pixels = new Color[width * height];
 
+            bool softSkinRamp = role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Lash
+                or DanbaidongSurfaceRole.Skin or DanbaidongSurfaceRole.WhiteStockings;
+            float tMid = softSkinRamp ? 0.28f : 0.35f;
+            float tSss = softSkinRamp ? 0.72f : 0.68f;
+
             for (int x = 0; x < width; x++)
             {
                 float t = x / (width - 1f);
                 Color shadowCol;
-                if (t < 0.35f)
+                if (t < tMid)
                 {
-                    shadowCol = Color.Lerp(deepShadow, midShadow, Mathf.SmoothStep(0f, 1f, t / 0.35f));
+                    shadowCol = Color.Lerp(deepShadow, midShadow, Mathf.SmoothStep(0f, 1f, t / tMid));
                 }
-                else if (t < 0.68f)
+                else if (t < tSss)
                 {
-                    shadowCol = Color.Lerp(midShadow, sssBand, Mathf.SmoothStep(0f, 1f, (t - 0.35f) / 0.33f));
+                    shadowCol = Color.Lerp(midShadow, sssBand, Mathf.SmoothStep(0f, 1f, (t - tMid) / (tSss - tMid)));
                 }
                 else
                 {
-                    shadowCol = Color.Lerp(sssBand, litColor, Mathf.SmoothStep(0f, 1f, (t - 0.68f) / 0.32f));
+                    shadowCol = Color.Lerp(sssBand, litColor, Mathf.SmoothStep(0f, 1f, (t - tSss) / (1f - tSss)));
                 }
                 shadowCol.a = 1f;
 
@@ -218,33 +228,26 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                     float u = (x + 0.5f) / width;
                     float tau = u * Mathf.PI * 2f;
 
-                    // Multi-frequency stylized zigzag angel-ring wave across head circumference (seamless in U).
-                    float wave =
-                        0.036f * Mathf.Sin(tau * 6f + 0.4f) +
-                        0.022f * Mathf.Sin(tau * 13f + 1.7f) +
-                        0.013f * Mathf.Sin(tau * 27f + 0.9f) +
-                        0.007f * Mathf.Sin(tau * 53f + 2.3f);
+                    // Soft velvety scalloped forehead angel-ring arc (seamless in U):
+                    // Smooth organic wave + gentle scalloped lock arches + soft feathering, strictly faded out before v = 0.68 so top partings stay clean!
+                    float lockPhase = (u * 12f) % 1f;
+                    float archDist = (lockPhase - 0.5f) * 2f; // [-1, 1] per hair lock
+                    float scallopCurve = 0.022f * (1f - archDist * archDist)
+                                       + 0.014f * Mathf.Sin(tau * 5f + 0.5f);
+                    float centerV = 0.50f + scallopCurve;
+                    float halfWidth = 0.064f + 0.010f * Mathf.Sin(tau * 7f + 1.1f);
+                    float distV = Mathf.Abs(v - centerV) / halfWidth;
+                    float primaryBand = Mathf.Pow(Mathf.SmoothStep(1f, 0f, Mathf.Clamp01(distV)), 1.65f);
 
-                    // Primary luminous ribbon centered near v = 0.52.
-                    float primaryCenter = 0.52f + wave;
-                    float primaryHalfWidth = 0.068f + 0.018f * Mathf.Sin(tau * 11f + 0.3f);
-                    float distPrimary = Mathf.Abs(v - primaryCenter) / primaryHalfWidth;
-                    float primaryBand = Mathf.Pow(Mathf.Clamp01(1f - distPrimary), 2.1f);
+                    // Soft lock separation + silky strand grain (never sharp white stickers!)
+                    float gap = Mathf.SmoothStep(0.98f, 0.62f, Mathf.Abs(archDist));
+                    float fineSilk = 0.78f + 0.22f * (0.5f + 0.5f * Mathf.Sin(tau * 38f + 0.8f));
+                    float strandMod = Mathf.Lerp(0.42f, 1.0f, gap) * fineSilk;
 
-                    // Delicate secondary upper glint ribbon for silky multi-tier anime hair feel.
-                    float secondaryCenter = 0.65f + wave * 0.75f;
-                    float distSecondary = Mathf.Abs(v - secondaryCenter) / 0.034f;
-                    float secondaryBand = 0.42f * Mathf.Pow(Mathf.Clamp01(1f - distSecondary), 2.4f);
+                    // Strictly fade out above v = 0.68 so scalp partings & crowns NEVER get stray white spots!
+                    float vFade = Mathf.SmoothStep(0.24f, 0.38f, v) * Mathf.SmoothStep(0.68f, 0.54f, v);
 
-                    // Fine vertical strand breakup so the ring reads as silky hair strands, not a flat plastic bar.
-                    float strandA = 0.5f + 0.5f * Mathf.Sin(tau * 42f + Mathf.Sin(tau * 7f) * 1.4f);
-                    float strandB = 0.5f + 0.5f * Mathf.Sin(tau * 96f + 1.1f);
-                    float strandMod = Mathf.Lerp(0.42f, 1.0f, strandA * 0.65f + strandB * 0.35f);
-
-                    // Taper gently at very top/bottom so clamping never produces a hard edge.
-                    float vFade = Mathf.SmoothStep(0.05f, 0.22f, v) * Mathf.SmoothStep(0.95f, 0.78f, v);
-
-                    float value = Mathf.Clamp01((primaryBand + secondaryBand) * strandMod * vFade);
+                    float value = Mathf.Clamp01(primaryBand * strandMod * vFade);
                     pixels[y * width + x] = new Color(value, value, value, 1f);
                 }
             }
@@ -276,17 +279,14 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             // 1. Check for native GFL2/PBR RMO map (R=Roughness, G=Metallic, B=AO) in the character folder!
             string rmoPath = $"{folder}/{material.name}_RMO.png";
             bool hasRmo = File.Exists(rmoPath);
+            bool preserveNativeRmo = UsesSuomiNativeRmo(material.name);
 
-            // 2. Use explicit art ILM map when present (e.g. StarTravelerClothILM.png).
-            bool hasStarIlm = !hasRmo && material.name is "StarTraveler_T07" or "StarTraveler_Metal";
-            string ilmPath = hasStarIlm ? $"{folder}/StarTravelerClothILM.png" : null;
+            // 2. Fall back to main albedo texture for heuristic metallic/leather/cloth classification.
             string sourcePath = hasRmo
                 ? rmoPath
-                : (!string.IsNullOrEmpty(ilmPath) && File.Exists(ilmPath)
-                    ? ilmPath
-                    : AssetDatabase.GetAssetPath(GetAlbedoTexture(material)));
+                : AssetDatabase.GetAssetPath(GetAlbedoTexture(material));
 
-            var input = new Texture2D(2, 2, TextureFormat.RGBA32, false, hasRmo || hasStarIlm);
+            var input = new Texture2D(2, 2, TextureFormat.RGBA32, false, hasRmo);
             try
             {
                 bool hasSource = !string.IsNullOrEmpty(sourcePath) && File.Exists(sourcePath) &&
@@ -307,24 +307,25 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                         float metallic = 0f;
                         float smoothness = 0.12f;
                         float ao = 0.94f;
-                        const float invEmission = 1f; // A=1 means emission=0
-
                         if (hasRmo && hasSource)
                         {
                             // Native GFL2 RMO packing: R=Roughness, G=Metallic, B=AO -> DanbaidongRP PBRMask (R=Metallic, G=Smoothness, B=AO, A=1)
                             metallic = c.g;
-                            smoothness = Mathf.Clamp01(1f - c.r);
-                            ao = Mathf.Clamp(c.b, 0.15f, 1f);
-                        }
-                        else if (hasStarIlm && hasSource)
-                        {
-                            // Repack StarTraveler ILM: R=AO, G=Specular/Gloss, B=Metal mask
-                            bool isMetal = role == DanbaidongSurfaceRole.Metal || c.b > 0.65f;
-                            metallic = isMetal ? Mathf.Lerp(0.75f, 0.96f, c.b) : 0f;
-                            smoothness = isMetal
-                                ? Mathf.Lerp(0.55f, 0.85f, c.g)
-                                : Mathf.Lerp(0.10f, 0.34f, c.g);
-                            ao = Mathf.Lerp(0.80f, 1.0f, c.r);
+                            smoothness = 1f - c.r;
+                            ao = preserveNativeRmo ? c.b : Mathf.Clamp(c.b, 0.15f, 1f);
+                            // Keep the existing skin and hosiery remap for other materials.
+                            if (!preserveNativeRmo && role is DanbaidongSurfaceRole.Skin or DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Lash)
+                            {
+                                metallic = 0f;
+                                smoothness = Mathf.Clamp(smoothness * 0.32f, 0.06f, 0.18f);
+                                ao = Mathf.Lerp(0.84f, 1.0f, ao);
+                            }
+                            else if (!preserveNativeRmo && role == DanbaidongSurfaceRole.WhiteStockings)
+                            {
+                                metallic = 0f;
+                                smoothness = Mathf.Clamp(smoothness * 0.30f, 0.06f, 0.16f);
+                                ao = Mathf.Lerp(0.88f, 1.0f, ao);
+                            }
                         }
                         else
                         {
@@ -334,8 +335,8 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                                 case DanbaidongSurfaceRole.Face:
                                 case DanbaidongSurfaceRole.Lash:
                                     metallic = 0f;
-                                    smoothness = 0.08f;
-                                    ao = Mathf.Lerp(0.90f, 1.0f, Mathf.SmoothStep(0.25f, 0.85f, lum));
+                                    smoothness = role == DanbaidongSurfaceRole.Skin ? 0.14f : 0.08f;
+                                    ao = Mathf.Lerp(0.88f, 1.0f, Mathf.SmoothStep(0.22f, 0.85f, lum));
                                     break;
 
                                 case DanbaidongSurfaceRole.Hair:
@@ -347,8 +348,15 @@ namespace DanbaidongRP.CharacterPipeline.Editor
 
                                 case DanbaidongSurfaceRole.Stockings:
                                     metallic = 0f;
-                                    smoothness = Mathf.Lerp(0.26f, 0.38f, lum);
+                                    smoothness = Mathf.Lerp(0.18f, 0.28f, lum);
                                     ao = Mathf.Lerp(0.86f, 1.0f, lum);
+                                    break;
+
+                                case DanbaidongSurfaceRole.WhiteStockings:
+                                    // Matte powdery pearl silk (白丝): low smoothness prevents grey plastic tube glare!
+                                    metallic = 0f;
+                                    smoothness = Mathf.Lerp(0.08f, 0.15f, lum);
+                                    ao = Mathf.Lerp(0.90f, 1.0f, lum);
                                     break;
 
                                 case DanbaidongSurfaceRole.Metal:
@@ -406,7 +414,7 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                             }
                         }
 
-                        pixels[y * size + x] = new Color(metallic, smoothness, ao, invEmission);
+                        pixels[y * size + x] = new Color(metallic, smoothness, ao, 1f);
                     }
                 }
 
@@ -419,6 +427,9 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             }
         }
 
+        internal static bool UsesSuomiNativeRmo(string materialName) =>
+            materialName is "Suomi_WhiteStockings" or "Suomi_Cloth1" or "Suomi_Metal_Cloth2" or "Suomi_Cloth_Lanterns";
+
         /// <summary>
         /// Generates a subtle tangent-space micro-detail normal map from albedo luminance for Cloth/Metal/Leather.
         /// Adds crisp stitch/fold/bevel tactile relief without muddying anime cel planes.
@@ -428,7 +439,9 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             DanbaidongSurfaceRole role,
             bool forceRegenerate = false)
         {
-            if (role is not (DanbaidongSurfaceRole.Cloth or DanbaidongSurfaceRole.Metal or DanbaidongSurfaceRole.Leather))
+            bool suomiWhiteStockings = material.name == "Suomi_WhiteStockings" && role == DanbaidongSurfaceRole.WhiteStockings;
+            if (!suomiWhiteStockings &&
+                role is not (DanbaidongSurfaceRole.Cloth or DanbaidongSurfaceRole.Metal or DanbaidongSurfaceRole.Leather))
                 return null;
 
             string matPath = AssetDatabase.GetAssetPath(material);
@@ -501,6 +514,22 @@ namespace DanbaidongRP.CharacterPipeline.Editor
         }
 
         /// <summary>
+        /// Computes a silky hair specular tint harmonized to the hair albedo's value and hue:
+        /// jet-black hair gets a sleek cool-silver sheen (never chalky white), pastel/lavender hair gets luminous pearl-lilac silk.
+        /// </summary>
+        internal static Color EstimateHairSpecColor(Color? average)
+        {
+            if (!average.HasValue) return new Color(0.86f, 0.84f, 0.96f, 1f);
+            Color.RGBToHSV(average.Value, out float h, out float s, out float val);
+            // Scale specular luminance proportionally to hair brightness so dark hair gleams sleekly without grey glare.
+            float specVal = Mathf.Lerp(0.56f, 0.94f, Mathf.SmoothStep(0.12f, 0.78f, val));
+            float specSat = Mathf.Clamp(s * 0.45f + 0.06f, 0.05f, 0.24f);
+            float specHue = s < 0.08f ? 0.66f : h;
+            Color tint = Color.HSVToRGB(specHue, specSat, specVal);
+            return new Color(tint.r, tint.g, tint.b, 1f);
+        }
+
+        /// <summary>
         /// Computes an albedo-harmonized colored anime ink outline (Azur Promilia / Genshin style):
         /// - Skin/Face get warm delicate rose-cocoa line-art
         /// - Hair gets rich hue-matched deeper-tinted ink (steel-lavender for silver hair, plum for violet hair, cocoa for blonde)
@@ -508,18 +537,23 @@ namespace DanbaidongRP.CharacterPipeline.Editor
         /// </summary>
         internal static Color EstimateOutlineColor(Color? average, DanbaidongSurfaceRole role)
         {
+            // CharacterOutline.shader uses lerp(mainTexColor.rgb, _OutlineColor.rgb, _OutlineColor.a):
+            // Moderate alpha (0.56..0.72) lets every pixel's local texture color bleed naturally into the line-art
+            // (white earmuffs get soft grey-white ink, dark straps get crisp dark ink — matching DanbaidongRP Suomi!).
             if (role == DanbaidongSurfaceRole.Face)
-                return new Color(0.56f, 0.36f, 0.36f, 0.86f);
+                return new Color(0.46f, 0.31f, 0.31f, 0.62f);
             if (role == DanbaidongSurfaceRole.Skin)
-                return new Color(0.54f, 0.34f, 0.34f, 0.88f);
+                return new Color(0.44f, 0.31f, 0.31f, 0.58f);
+            if (role == DanbaidongSurfaceRole.WhiteStockings)
+                return new Color(0.46f, 0.42f, 0.52f, 0.54f);
 
             Color fallback = role switch
             {
-                DanbaidongSurfaceRole.Hair => new Color(0.30f, 0.27f, 0.42f, 0.92f),
-                DanbaidongSurfaceRole.Stockings => new Color(0.28f, 0.23f, 0.38f, 0.88f),
-                DanbaidongSurfaceRole.Metal => new Color(0.22f, 0.20f, 0.24f, 0.92f),
-                DanbaidongSurfaceRole.Leather => new Color(0.22f, 0.19f, 0.24f, 0.92f),
-                _ => new Color(0.34f, 0.32f, 0.40f, 0.90f)
+                DanbaidongSurfaceRole.Hair => new Color(0.24f, 0.21f, 0.34f, 0.68f),
+                DanbaidongSurfaceRole.Stockings => new Color(0.24f, 0.20f, 0.34f, 0.66f),
+                DanbaidongSurfaceRole.Metal => new Color(0.18f, 0.16f, 0.20f, 0.72f),
+                DanbaidongSurfaceRole.Leather => new Color(0.18f, 0.15f, 0.20f, 0.70f),
+                _ => new Color(0.28f, 0.26f, 0.34f, 0.64f)
             };
 
             if (!average.HasValue) return fallback;
@@ -528,22 +562,18 @@ namespace DanbaidongRP.CharacterPipeline.Editor
 
             if (role == DanbaidongSurfaceRole.Hair)
             {
-                // Harmonious anime hair line-art: slightly deeper & richer with subtle cool-lavender ink poise
-                float outS = Mathf.Clamp(s * 1.25f + 0.14f, 0.16f, 0.52f);
-                float outV = Mathf.Clamp(val * 0.44f, 0.24f, 0.44f);
-                // For near-achromatic silver/white hair, steer hue toward soft cool slate-lavender
+                float outS = Mathf.Clamp(s * 1.25f + 0.14f, 0.16f, 0.50f);
+                float outV = Mathf.Clamp(val * 0.38f, 0.18f, 0.38f);
                 float outH = s < 0.12f ? 0.68f : h;
                 Color ink = Color.HSVToRGB(outH, outS, outV);
-                return new Color(ink.r, ink.g, ink.b, 0.92f);
+                return new Color(ink.r, ink.g, ink.b, 0.68f);
             }
 
-            // Cloth / Stockings / Leather / Metal: cream/white cloth gets delicate taupe-lavender line,
-            // dark fabrics get rich deep ink, colorful fabrics get hue-matched deeper lines!
-            float cS = Mathf.Clamp(s * 1.15f + 0.10f, 0.10f, 0.46f);
-            float cV = Mathf.Clamp(val * 0.45f, 0.18f, 0.46f);
+            float cS = Mathf.Clamp(s * 1.15f + 0.10f, 0.10f, 0.44f);
+            float cV = Mathf.Clamp(val * 0.40f, 0.15f, 0.42f);
             float cH = s < 0.10f ? 0.67f : h;
             Color clothInk = Color.HSVToRGB(cH, cS, cV);
-            return new Color(clothInk.r, clothInk.g, clothInk.b, 0.90f);
+            return new Color(clothInk.r, clothInk.g, clothInk.b, 0.62f);
         }
 
         internal static Color? SampleAlbedo(Texture albedoTex, out float lightFraction)

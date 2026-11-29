@@ -861,6 +861,7 @@ Shader "DanbaidongRP/PBRToon/Face"
             // Shader Stages
             #pragma only_renderers d3d11 xboxseries ps5
             #pragma raytracing surface_shader
+            #pragma shader_feature_local FLAG_EYELASH
 
       
             // -------------------------------------

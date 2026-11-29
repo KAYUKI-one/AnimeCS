@@ -17,12 +17,18 @@ namespace DanbaidongRP.CharacterPipeline.Editor
         public bool FaceSdfUsesUV3;
         public bool UseVertexColorOutline;
         public bool EnableEyeSeeThrough;
+        public bool PreferCylindricalHairSpec;
+        public bool ForceCylindricalHairSpec;
         public bool ForceRegenerateMaps;
         public Color? BaseColorOverride;
         public Color? HairSpecTintOverride;
+        public float? HairSpecSlideOverride;
+        public float? HairSpecPowerOverride;
+        public float? HairSpecMinimumOverride;
         public Color? StockingsInsideOverride;
         public Color? StockingsOutsideOverride;
         public float? OutlineWidthMultiplier;
+        public float? TransparentAlphaOverride;
     }
 
     /// <summary>
@@ -70,6 +76,12 @@ namespace DanbaidongRP.CharacterPipeline.Editor
         public static void Apply(Material material, DanbaidongSurfaceRole role, DanbaidongApplyOptions options = default)
         {
             if (!material) throw new ArgumentNullException(nameof(material));
+            if (material.name is "Suomi_Transparent_EyesPlus" or "Suomi_Transparent_EyeShadow")
+            {
+                ApplySuomiEyeBlend(material, material.name == "Suomi_Transparent_EyeShadow");
+                return;
+            }
+
             string lookDevFolder = string.IsNullOrEmpty(options.LookDevFolder)
                 ? DanbaidongLookMaps.DefaultLookDevFolder
                 : options.LookDevFolder;
@@ -81,7 +93,7 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                 DanbaidongSurfaceRole.Face => "Face",
                 DanbaidongSurfaceRole.Lash => "Face",
                 DanbaidongSurfaceRole.Hair => "Hair",
-                DanbaidongSurfaceRole.Stockings => "Stockings",
+                DanbaidongSurfaceRole.Stockings or DanbaidongSurfaceRole.WhiteStockings => "Stockings",
                 _ => "Base"
             };
 
@@ -93,13 +105,16 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             var albedo = DanbaidongLookMaps.GetAlbedoTexture(material);
             var tint = options.BaseColorOverride ?? (material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : Color.white);
             var average = DanbaidongLookMaps.SampleAlbedo(albedo, out float lightFraction);
+            // Auto-promote bright/pale stocking textures (白丝) to WhiteStockings so imported anime characters get accurate silk Fresnel!
+            if (role == DanbaidongSurfaceRole.Stockings && average.HasValue && average.Value.grayscale > 0.58f)
+                role = DanbaidongSurfaceRole.WhiteStockings;
             bool skin = role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Skin;
             if (average.HasValue && (skin || role is DanbaidongSurfaceRole.Hair or DanbaidongSurfaceRole.Cloth))
             {
                 // Cap the authored tint so repeated imports converge to the same colour.
                 float protection = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.72f, .84f, average.Value.grayscale));
                 protection = Mathf.Max(protection, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.045f, .25f, lightFraction)));
-                Color cap = Color.Lerp(Color.white, role == DanbaidongSurfaceRole.Face ? new Color(.965f, .98f, .97f) : skin ? new Color(.94f, .90f, .88f) : new Color(.91f, .91f, .92f), protection);
+                Color cap = Color.Lerp(Color.white, skin ? new Color(.97f, .975f, .97f) : new Color(.91f, .91f, .92f), protection);
                 tint = new Color(Mathf.Min(tint.r, cap.r), Mathf.Min(tint.g, cap.g), Mathf.Min(tint.b, cap.b), tint.a);
             }
 
@@ -113,32 +128,43 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             // Physical lighting balance calibrated to soft anime cel/PBR harmony (Azur Promilia / Suomi reference):
             material.SetColor("_SelfLight", new Color(1.40f, 1.38f, 1.36f, 1f));
             material.SetFloat("_MainLightColorLerp", role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Eye or DanbaidongSurfaceRole.Lash ? 0.24f : 0.18f);
-            material.SetFloat("_DirectOcclusion", role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Eye ? 0.04f : 0.30f);
+            material.SetFloat("_DirectOcclusion", role switch
+            {
+                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Eye => 0.04f,
+                DanbaidongSurfaceRole.Skin => 0.10f,
+                _ => 0.30f
+            });
 
             // Indirect lighting: let DanbaidongRP's directional SkySystem SH (_AmbientProbeData) lead (85%) instead of flat washout!
             material.SetColor("_SelfEnvColor", new Color(0.16f, 0.18f, 0.25f, 1f));
             material.SetFloat("_EnvColorLerp", 0.15f);
-            material.SetFloat("_IndirDiffUpDirSH", role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Skin ? 0.18f : 0.08f);
+            material.SetFloat("_IndirDiffUpDirSH", role switch
+            {
+                DanbaidongSurfaceRole.Eye => 0.55f, // Keeps eye sclera bright & clean across up/down camera angles!
+                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Skin => 0.20f,
+                _ => 0.08f
+            });
             material.SetFloat("_IndirDiffIntensity", role switch
             {
-                DanbaidongSurfaceRole.Face => 0.45f,
-                DanbaidongSurfaceRole.Skin => 0.42f,
-                DanbaidongSurfaceRole.Eye => 0.52f,
-                DanbaidongSurfaceRole.Lash => 0.44f,
-                _ => 0.40f
+                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Skin => 0.38f,
+                DanbaidongSurfaceRole.Eye => 0.42f,
+                DanbaidongSurfaceRole.Lash => 0.40f,
+                DanbaidongSurfaceRole.Hair => 0.35f,
+                _ => 0.34f
             });
             material.SetFloat("_IndirSpecIntensity", role switch
             {
-                DanbaidongSurfaceRole.Face => 0.015f,
+                DanbaidongSurfaceRole.Face => 0.025f,
                 DanbaidongSurfaceRole.Lash => 0.04f,
-                DanbaidongSurfaceRole.Skin => 0.02f,
-                DanbaidongSurfaceRole.Hair => 0.16f,
-                DanbaidongSurfaceRole.Transparent => 0.08f,
-                DanbaidongSurfaceRole.Stockings => 0.22f,
-                DanbaidongSurfaceRole.Eye => 0.42f,
-                DanbaidongSurfaceRole.Metal => 0.78f,
-                DanbaidongSurfaceRole.Leather => 0.35f,
-                _ => 0.38f // Cloth: PBRMask.g keeps matte cloth ~0.10 while gold clasps reach ~0.85!
+                DanbaidongSurfaceRole.Skin => 0.055f, // Subtle broad velvet skin sheen (breaks dead clay/plastic look!)
+                DanbaidongSurfaceRole.Hair => 0.14f,
+                DanbaidongSurfaceRole.Transparent => 0.06f,
+                DanbaidongSurfaceRole.WhiteStockings => 0.03f, // Powdery pearl white silk: ZERO plastic sheen!
+                DanbaidongSurfaceRole.Stockings => 0.12f,
+                DanbaidongSurfaceRole.Eye => 0.03f, // Anime eyes paint highlights in albedo; low mirror reflection stops dark-floor grey sclera!
+                DanbaidongSurfaceRole.Metal => 0.85f,
+                DanbaidongSurfaceRole.Leather => 0.38f,
+                _ => 0.26f // Matte cloth stays crisp & woven while gold clasps in PBRMask.r still gleam via metal F0!
             });
             material.SetFloat("_Occlusion", role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Eye ? 0.20f : 0.75f);
 
@@ -148,23 +174,28 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                 case DanbaidongSurfaceRole.Face:
                 case DanbaidongSurfaceRole.Lash:
                     material.SetFloat("_Metallic", 0f);
-                    material.SetFloat("_Smoothness", role == DanbaidongSurfaceRole.Face ? 0.02f : 0.05f);
+                    material.SetFloat("_Smoothness", role == DanbaidongSurfaceRole.Face ? 0.04f : 0.05f);
                     break;
                 case DanbaidongSurfaceRole.Skin:
                     material.SetFloat("_Metallic", 0f);
-                    material.SetFloat("_Smoothness", 0.02f);
+                    material.SetFloat("_Smoothness", 0.10f);
                     break;
                 case DanbaidongSurfaceRole.Eye:
+                    // Matte-luminous anime eye surface: prevents grazing Fresnel & dark floor reflection from greying out sclera!
                     material.SetFloat("_Metallic", 0f);
-                    material.SetFloat("_Smoothness", 0.62f);
+                    material.SetFloat("_Smoothness", 0.08f);
                     break;
                 case DanbaidongSurfaceRole.Hair:
                     material.SetFloat("_Metallic", 0f);
-                    material.SetFloat("_Smoothness", 0.22f);
+                    material.SetFloat("_Smoothness", 0.20f);
+                    break;
+                case DanbaidongSurfaceRole.WhiteStockings:
+                    material.SetFloat("_Metallic", 0f);
+                    material.SetFloat("_Smoothness", 0.14f);
                     break;
                 case DanbaidongSurfaceRole.Stockings:
                     material.SetFloat("_Metallic", 0f);
-                    material.SetFloat("_Smoothness", 0.42f);
+                    material.SetFloat("_Smoothness", 0.26f);
                     break;
                 case DanbaidongSurfaceRole.Metal:
                     material.SetFloat("_Metallic", 0.92f);
@@ -184,35 +215,38 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                     break;
             }
 
-            // Cel shadow transition: remember SigmoidSharp(x, center, _ShadowSmoothNdotL * 5) — HIGHER value = CRISPER cel edge!
-            // Official Feishu doc uses 0.70–0.76 for clean anime cel terminator.
-            // Soft sculpted figurine cel transition (Suomi/Vepley PVC figurine softness, not harsh flat 2-tone color blocks!)
+            // Cel shadow transition: remember SigmoidSharp(x, center, _ShadowSmoothNdotL * 5) uses 100000^(-3 * sharp * (x-center)).
+            // LOWER _ShadowSmoothNdotL = SOFTER velvety gradient! On Face/Skin (0.10 / 0.14), this eliminates blocky half-white/half-dark splits
+            // and reproduces Wuthering Waves' smooth translucent porcelain facial shading even under strong directional light.
             material.SetFloat("_ShadowOffset", role switch
             {
-                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Lash or DanbaidongSurfaceRole.Eye => 0.46f,
-                DanbaidongSurfaceRole.Skin => 0.40f,
-                DanbaidongSurfaceRole.Hair => 0.43f,
+                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Eye => 0.42f,
+                DanbaidongSurfaceRole.Lash => 0.46f,
+                DanbaidongSurfaceRole.Skin or DanbaidongSurfaceRole.WhiteStockings => 0.41f, // Smooth wrap across thighs/arms without orange mid-band stripe!
+                DanbaidongSurfaceRole.Hair => 0.38f, // Keeps hair crown softly lit before rolling organically into cool-lavender shadow
                 DanbaidongSurfaceRole.Metal => 0.46f,
                 _ => 0.42f
             });
             material.SetFloat("_ShadowSmoothNdotL", role switch
             {
-                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Lash => 0.48f,
-                DanbaidongSurfaceRole.Skin => 0.24f, // Ultra-soft creamy skin gradient on shoulders/arms!
-                DanbaidongSurfaceRole.Hair => 0.38f,
-                DanbaidongSurfaceRole.Stockings => 0.32f,
+                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Eye => 0.11f, // Velvety porcelain rolloff shared identically by Face & Eye!
+                DanbaidongSurfaceRole.Lash => 0.36f,
+                DanbaidongSurfaceRole.Skin => 0.10f, // Ultra-smooth fleshy limb gradient!
+                DanbaidongSurfaceRole.WhiteStockings => 0.12f, // Silky soft white stockings shading!
+                DanbaidongSurfaceRole.Hair => 0.14f, // Soft volumetric hair terminator (eliminates fixed diagonal crown split line!)
+                DanbaidongSurfaceRole.Stockings => 0.26f,
                 DanbaidongSurfaceRole.Leather => 0.30f,
                 DanbaidongSurfaceRole.Metal => 0.55f,
-                _ => 0.36f
+                _ => 0.34f
             });
             // Keep _ShadowSmoothScene smooth (0.16) so PCSS/PCF screen-space & per-object shadows stay clean without dithering stipple!
             material.SetFloat("_ShadowSmoothScene", 0.16f);
             material.SetFloat("_ShadowStrength", role switch
             {
-                DanbaidongSurfaceRole.Eye => 0.38f,
-                DanbaidongSurfaceRole.Face => 0.88f,
+                DanbaidongSurfaceRole.Eye => 0.22f, // Clean bright sclera harmonized with face across all camera angles!
+                DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Skin => 0.74f,
                 DanbaidongSurfaceRole.Lash => 0.72f,
-                DanbaidongSurfaceRole.Skin => 0.88f,
+                DanbaidongSurfaceRole.WhiteStockings => 0.64f, // Soft pearl-white shadow floor!
                 DanbaidongSurfaceRole.Hair => 0.82f,
                 DanbaidongSurfaceRole.Transparent => 0.42f,
                 _ => 0.84f
@@ -233,7 +267,8 @@ namespace DanbaidongRP.CharacterPipeline.Editor
 
             if (role != DanbaidongSurfaceRole.Transparent)
             {
-                var ramp = DanbaidongLookMaps.GetOrCreateRamp(role, lookDevFolder, options.ForceRegenerateMaps);
+                var ramp = DanbaidongLookMaps.GetOrCreateRamp(role, lookDevFolder, options.ForceRegenerateMaps,
+                    useSuomiSkinPalette: options.ActorName == "Suomi" && role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Skin);
                 material.SetTexture("_ShadowRampTex", ramp);
                 material.SetFloat("_FoldoutShadowRamp", 2f);
                 material.SetFloat("_SHADOW_RAMP", 1f);
@@ -261,15 +296,17 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                     : 0f);
             }
 
-            // Depth-based anime Rim Light (soft atmospheric rim on hair & cloth; restrained on skin/face to prevent glowing shoulder edges!)
+            // Depth-based anime Rim Light: warm coral-peach translucent skin velvet rim on limbs/face (WuWa "肉感"),
+            // soft atmospheric silver-blue rim on hair & cloth.
             if (material.HasProperty("_DirectRimWidth"))
             {
                 float directRim = role switch
                 {
-                    DanbaidongSurfaceRole.Face => 0.25f,
+                    DanbaidongSurfaceRole.Face => 0.26f,
                     DanbaidongSurfaceRole.Lash => 0f,
-                    DanbaidongSurfaceRole.Skin => 0.30f,
+                    DanbaidongSurfaceRole.Skin => 0.38f,
                     DanbaidongSurfaceRole.Hair => 1.55f,
+                    DanbaidongSurfaceRole.WhiteStockings => 0.55f,
                     DanbaidongSurfaceRole.Stockings => 0.70f,
                     DanbaidongSurfaceRole.Transparent => 0.90f,
                     DanbaidongSurfaceRole.Leather => 1.50f,
@@ -280,33 +317,70 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                 float punctualRim = directRim * (role == DanbaidongSurfaceRole.Cloth ? .55f : 1.05f);
                 material.SetFloat("_DirectRimWidth", directRim);
                 material.SetFloat("_PunctualRimWidth", punctualRim);
-                material.SetColor("_DirectRimFrontCol", skin ? new Color(.24f, .25f, .27f, .25f) : new Color(.35f, .38f, .43f, .35f));
-                material.SetColor("_DirectRimBackCol", new Color(0.32f, 0.38f, 0.54f, 0.45f));
+                material.SetColor("_DirectRimFrontCol", role == DanbaidongSurfaceRole.Skin
+                    ? new Color(0.36f, 0.27f, 0.25f, 0.24f)
+                    : role == DanbaidongSurfaceRole.Face
+                        ? new Color(0.32f, 0.25f, 0.24f, 0.22f)
+                        : new Color(0.35f, 0.38f, 0.43f, 0.35f));
+                material.SetColor("_DirectRimBackCol", role == DanbaidongSurfaceRole.Skin
+                    ? new Color(0.34f, 0.28f, 0.32f, 0.34f)
+                    : role == DanbaidongSurfaceRole.Face
+                        ? new Color(0.32f, 0.27f, 0.32f, 0.34f)
+                        : new Color(0.32f, 0.38f, 0.54f, 0.45f));
             }
 
-            // Hair anisotropic angel-ring specular (supports native GFL2 HairSpecTex if present in folder!)
+            // Hair anisotropic angel-ring specular (per-character calibrated!):
+            // Respect ForceCylindricalHairSpec when a character's raw UV0 spec map isn't compatible with DanbaidongRP UV1 sliding (e.g. Mishty);
+            // otherwise prefer verified native UV0 <Material>_HairSpec.png (e.g. Lily/LilyMain WuWa Bangs_Hi) with soft translucent pastel gain!
             if (role == DanbaidongSurfaceRole.Hair && material.HasProperty("_HairSpecTex"))
             {
+                bool useCylindrical = options.ForceCylindricalHairSpec || options.PreferCylindricalHairSpec || options.UseVertexColorOutline;
                 string matFolder = Path.GetDirectoryName(AssetDatabase.GetAssetPath(material))?.Replace('\\', '/');
-                string nativeHairSpecPath = !string.IsNullOrEmpty(matFolder) ? $"{matFolder}/{material.name}_HairSpec.png" : null;
-                Texture2D hairSpec = !string.IsNullOrEmpty(nativeHairSpecPath) && File.Exists(nativeHairSpecPath)
-                    ? AssetDatabase.LoadAssetAtPath<Texture2D>(nativeHairSpecPath)
-                    : DanbaidongLookMaps.GetOrCreateHairSpecTexture(lookDevFolder, options.ForceRegenerateMaps);
+                string nativeHairSpecPath = !options.ForceCylindricalHairSpec && !string.IsNullOrEmpty(matFolder)
+                    ? $"{matFolder}/{material.name}_HairSpec.png"
+                    : null;
+                bool hasNativeHairSpec = !string.IsNullOrEmpty(nativeHairSpecPath) && File.Exists(nativeHairSpecPath);
+                Texture2D hairSpec;
+                if (hasNativeHairSpec)
+                {
+                    AssetDatabase.ImportAsset(nativeHairSpecPath, ImportAssetOptions.ForceSynchronousImport);
+                    if (AssetImporter.GetAtPath(nativeHairSpecPath) is TextureImporter hImp &&
+                        (hImp.sRGBTexture || hImp.wrapMode != TextureWrapMode.Clamp || hImp.textureCompression != TextureImporterCompression.Uncompressed))
+                    {
+                        hImp.sRGBTexture = false;
+                        hImp.wrapMode = TextureWrapMode.Clamp;
+                        hImp.filterMode = FilterMode.Bilinear;
+                        hImp.textureCompression = TextureImporterCompression.Uncompressed;
+                        hImp.SaveAndReimport();
+                    }
+                    hairSpec = AssetDatabase.LoadAssetAtPath<Texture2D>(nativeHairSpecPath);
+                }
+                else
+                {
+                    hairSpec = DanbaidongLookMaps.GetOrCreateHairSpecTexture(lookDevFolder, options.ForceRegenerateMaps);
+                }
                 material.SetTexture("_HairSpecTex", hairSpec);
-                var hairSpecTint = options.HairSpecTintOverride ?? new Color(0.95f, 0.90f, 1.05f, 1f);
+                var hairSpecTint = options.HairSpecTintOverride ?? DanbaidongLookMaps.EstimateHairSpecColor(average);
+                if (!useCylindrical && !hasNativeHairSpec)
+                    hairSpecTint = new Color(hairSpecTint.r * 0.28f, hairSpecTint.g * 0.28f, hairSpecTint.b * 0.28f, 1f);
                 material.SetColor("_SpecColor", hairSpecTint);
-                material.SetFloat("_AnisotropicSlide", 0.14f);
+                material.SetFloat("_AnisotropicSlide", options.HairSpecSlideOverride ?? (hasNativeHairSpec ? 0.008f : (useCylindrical ? 0.045f : 0.025f)));
                 material.SetFloat("_AnisotropicOffset", 0.00f);
-                material.SetFloat("_BlinnPhongPow", 5.0f);
-                material.SetFloat("_SpecMinimum", 0.12f);
+                material.SetFloat("_BlinnPhongPow", options.HairSpecPowerOverride ?? (hasNativeHairSpec ? 6.5f : (useCylindrical ? 6.8f : 8.5f)));
+                material.SetFloat("_SpecMinimum", options.HairSpecMinimumOverride ?? (hasNativeHairSpec ? 0.055f : (useCylindrical ? 0.042f : 0.020f)));
             }
 
-            // Stockings Fresnel silk shading
-            if (role == DanbaidongSurfaceRole.Stockings && material.HasProperty("_StockingsPow"))
+            // Stockings Fresnel silk shading (physically conserved <= 1.0 so bright white silk never blows out into harsh neon!):
+            if (role is DanbaidongSurfaceRole.Stockings or DanbaidongSurfaceRole.WhiteStockings && material.HasProperty("_StockingsPow"))
             {
-                material.SetFloat("_StockingsPow", 1.85f);
-                material.SetColor("_StockingsColorInside", options.StockingsInsideOverride ?? new Color(1.00f, 0.94f, 0.96f, 1f));
-                material.SetColor("_StockingsColorOutside", options.StockingsOutsideOverride ?? new Color(0.70f, 0.64f, 0.82f, 1f));
+                bool whiteSilk = role == DanbaidongSurfaceRole.WhiteStockings;
+                material.SetFloat("_StockingsPow", whiteSilk ? 1.90f : 1.85f);
+                material.SetColor("_StockingsColorInside", options.StockingsInsideOverride ?? (whiteSilk
+                    ? new Color(0.95f, 0.92f, 0.91f, 1f)
+                    : new Color(1.06f, 0.92f, 0.88f, 1f)));
+                material.SetColor("_StockingsColorOutside", options.StockingsOutsideOverride ?? (whiteSilk
+                    ? new Color(1.01f, 1.00f, 1.03f, 1f)
+                    : new Color(0.42f, 0.40f, 0.50f, 1f)));
             }
 
             // Face / Lash / Eye SDF + Fringe Shadow + EyelashOutter see-through
@@ -319,13 +393,13 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                     material.SetFloat("_FaceSdfUV3", options.FaceSdfUsesUV3 ? 1f : 0f);
                 }
 
-                // Disable blotchy scene shadow reception on Face/Eye/Lash — use clean Face SDF + Hair Fringe Shadow exclusively!
+                // Disable blotchy scene shadow reception on Face/Eye/Lash — use clean Face SDF + Hair Fringe Shadow + soft 3D facial form!
                 if (material.HasProperty("_SceneShadowWeight"))
                     material.SetFloat("_SceneShadowWeight", 0.0f);
                 if (material.HasProperty("_FringeShadowWeight"))
-                    material.SetFloat("_FringeShadowWeight", role == DanbaidongSurfaceRole.Eye ? 0.18f : 0.55f);
+                    material.SetFloat("_FringeShadowWeight", role == DanbaidongSurfaceRole.Eye ? 0.06f : 0.50f);
                 if (material.HasProperty("_FaceFormWeight"))
-                    material.SetFloat("_FaceFormWeight", role == DanbaidongSurfaceRole.Face ? 0.10f : 0f);
+                    material.SetFloat("_FaceFormWeight", role == DanbaidongSurfaceRole.Face ? 0.46f : 0f);
 
                 if (material.HasProperty("_FringeShadowSource"))
                 {
@@ -337,7 +411,7 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                 if (material.HasProperty("_NoseSpecColor"))
                 {
                     material.SetColor("_NoseSpecColor", role == DanbaidongSurfaceRole.Face
-                        ? new Color(1.0f, 0.96f, 0.94f, 0.08f)
+                        ? new Color(1.0f, 0.97f, 0.95f, 0.16f)
                         : Color.clear);
                     material.SetFloat("_NoseSpecMin", 0.05f);
                     material.SetFloat("_NoseSpecMax", 0.55f);
@@ -371,10 +445,10 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             if (options.Cutout) material.EnableKeyword("_ALPHATEST_ON");
             else material.DisableKeyword("_ALPHATEST_ON");
 
-            // Transparent shader settings (airy sheer scalloped lace veil, eye highlights)
+            // Transparent shader settings (airy sheer scalloped lace veil, glass, eye highlights)
             if (role == DanbaidongSurfaceRole.Transparent)
             {
-                material.SetFloat("_Alpha", options.MultiplyOverlay ? 1f : 0.52f);
+                material.SetFloat("_Alpha", options.TransparentAlphaOverride ?? (options.MultiplyOverlay ? 1f : 0.52f));
                 material.SetFloat("_BlendSrc", (int)(options.MultiplyOverlay ? BlendMode.DstColor : BlendMode.SrcAlpha));
                 material.SetFloat("_BlendDst", (int)BlendMode.OneMinusSrcAlpha);
                 material.SetFloat("_BlendOp", (int)BlendOp.Add);
@@ -400,7 +474,7 @@ namespace DanbaidongRP.CharacterPipeline.Editor
             // Crisp continuous figurine ink outlines (calibrated to DanbaidongRP Suomi/Vepley reference!)
             bool enableOutline = role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Hair
                 or DanbaidongSurfaceRole.Skin or DanbaidongSurfaceRole.Cloth or DanbaidongSurfaceRole.Leather
-                or DanbaidongSurfaceRole.Metal or DanbaidongSurfaceRole.Stockings
+                or DanbaidongSurfaceRole.Metal or DanbaidongSurfaceRole.Stockings or DanbaidongSurfaceRole.WhiteStockings
                 && (!options.Cutout || role == DanbaidongSurfaceRole.Hair);
 
             material.SetShaderPassEnabled("CharacterOutline", enableOutline);
@@ -412,8 +486,9 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                 float widthScale = options.OutlineWidthMultiplier ?? 1f;
                 float baseWidth = role switch
                 {
-                    DanbaidongSurfaceRole.Face => 0.52f,
-                    DanbaidongSurfaceRole.Skin => 0.68f,
+                    DanbaidongSurfaceRole.Face => 0.48f,
+                    DanbaidongSurfaceRole.Skin => 0.48f,
+                    DanbaidongSurfaceRole.WhiteStockings => 0.54f,
                     DanbaidongSurfaceRole.Stockings => 0.68f,
                     DanbaidongSurfaceRole.Hair => 0.82f,
                     DanbaidongSurfaceRole.Metal => 0.84f,
@@ -447,13 +522,47 @@ namespace DanbaidongRP.CharacterPipeline.Editor
                 }
 
                 material.SetFloat("_OutlineWidth", baseWidth * widthScale);
-                material.SetFloat("_OutlineClampScale", 0.62f);
+                material.SetFloat("_OutlineClampScale", 0.65f);
                 material.SetFloat("_OutlineStencilComp", (int)CompareFunction.NotEqual);
                 material.SetColor("_OutlineColor", outlineCol);
-                material.SetColor("_OutlineDirectLightingColor", new Color(1.00f, 0.98f, 1.00f, 0.38f));
-                material.SetFloat("_OutlineDirectLightingOffset", -0.20f);
+                // Enable DanbaidongRP light-reactive outline modulation (CharacterOutline.shader: directThreshold = saturate(0.8 - offset)):
+                // Lit-side outlines gently brighten and dissolve into warm light while shadow-side outlines remain crisp & sculptural (Suomi style)!
+                bool warmSkinOutline = role is DanbaidongSurfaceRole.Face or DanbaidongSurfaceRole.Skin;
+                material.SetColor("_OutlineDirectLightingColor", warmSkinOutline
+                    ? new Color(0.56f, 0.44f, 0.42f, 0.28f)
+                    : new Color(0.42f, 0.40f, 0.44f, 0.32f));
+                material.SetFloat("_OutlineDirectLightingOffset", warmSkinOutline ? 0.58f : 0.48f);
             }
 
+            EditorUtility.SetDirty(material);
+        }
+
+        private static void ApplySuomiEyeBlend(Material material, bool shadow)
+        {
+            const string shaderName = "DanbaidongRP/PBRToon/EyeBlend";
+            var shader = Shader.Find(shaderName);
+            if (!shader)
+                throw new InvalidOperationException($"Shader '{shaderName}' not found. Ensure DanbaidongRP is installed.");
+
+            string materialPath = AssetDatabase.GetAssetPath(material);
+            var texture = string.IsNullOrEmpty(materialPath)
+                ? DanbaidongLookMaps.GetAlbedoTexture(material)
+                : AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    $"{Path.GetDirectoryName(materialPath).Replace('\\', '/')}/{material.name}.png");
+            if (!texture)
+                throw new InvalidOperationException($"Missing baked EyeBlend texture '{material.name}.png'.");
+
+            material.shader = shader;
+            material.SetTexture("_MainTex", texture);
+            material.SetColor("_Color", shadow ? Color.white : new Color(.85f, .85f, .85f, 1f));
+            material.SetFloat("_BlendSrc", (int)(shadow ? BlendMode.DstColor : BlendMode.One));
+            material.SetFloat("_BlendDst", (int)(shadow ? BlendMode.Zero : BlendMode.One));
+            material.SetFloat("_BlendOp", (int)BlendOp.Add);
+            material.SetFloat("_ZWrite", 0f);
+            material.SetFloat("_Alpha", 1f);
+            // Apply the lid shadow before adding the eye glints.
+            material.renderQueue = (int)RenderQueue.Transparent + (shadow ? 0 : 1);
+            material.SetShaderPassEnabled("CharacterTransparent", true);
             EditorUtility.SetDirty(material);
         }
 

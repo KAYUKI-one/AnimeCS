@@ -24,9 +24,11 @@ MonoBehaviour:
   _defendInsignia: {fileID: 6051902901054407782, guid: fb4cd11c1060e0842b79efe74d07429b, type: 3}
   _controller: {fileID: 9100000, guid: dda641f82b1570747be311378167f262, type: 2}
   _weaponSocket: 
+  _fringeMesh: {fileID: 4300000, guid: 48f32593138a8274f9976d9851b168e1, type: 2}
+  _fringeMaterial: {fileID: 2100000, guid: ee163d16faa21624999c03b2805d5466, type: 2}
   _faction: 1
   _battlePortrait: {fileID: 2800000, guid: 1ab5c8464e548d14288102e554b4209c, type: 3}
   _headwearOffset: {x: 0, y: 0.064, z: 0}
-  _faceAnchor: {x: 0, y: 0.06352, z: 0.06974}
-  _standingEyes: 1.5426
+  _faceAnchor: {x: -0.052071303, y: 0.13107626, z: 0.035817906}
+  _standingEyes: 1.5023283
   _combatHeadScale: 1.025

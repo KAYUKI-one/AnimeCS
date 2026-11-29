@@ -96,13 +96,13 @@ uint EncodeTileIndex(uint2 tileID)
     return (unity_StereoEyeIndex << TILE_INDEX_SHIFT_EYE) | (tileID.y << TILE_INDEX_SHIFT_Y) | (tileID.x << TILE_INDEX_SHIFT_X);
 }
 
-void InitializeDispatchThreadIdFromTileList(uint groupId, uint2 gThreadId, out uint2 tileCoord, out uint2 dThreadId)
+void InitializeDispatchThreadIdFromTileList(uint2 groupId, uint2 gThreadId, out uint2 tileCoord, out uint2 dThreadId)
 {
-    uint encodedTileIndex = g_TileList[groupId / 4];
+    uint encodedTileIndex = g_TileList[groupId.x];
 
     tileCoord = DecodeTileIndex(encodedTileIndex);
     dThreadId = tileCoord * SCREENSPACE_SHADOWS_TILE_SIZE
-              + uint2(groupId & 1, (groupId >> 1) & 1) * SCREENSPACE_SHADOWS_GROUP_SIZE
+              + uint2(groupId.y & 1, (groupId.y >> 1) & 1) * SCREENSPACE_SHADOWS_GROUP_SIZE
               + gThreadId;
 }
 
@@ -143,6 +143,8 @@ void CLASSIFY_TILES(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupInde
     {
         int idx = i * SCREENSPACE_SHADOWS_THREADS + groupIndex;
         uint2 coordSS = uint2(coordBoundLL.x + (idx & 0xf), coordBoundLL.y + (idx >> 4));
+        if (coordSS.x >= screenSize.x || coordSS.y >= screenSize.y)
+            continue;
 
         // Reject the sky/background
         float depth = LoadSceneDepth(coordSS);
@@ -182,16 +184,13 @@ void CLASSIFY_TILES(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupInde
         }
 
         // Need rays/tiles
-        if (coordSS.x < screenSize.x && coordSS.y < screenSize.y)
-        {
-            _SSDirShadowmapTexture[coordSS] = 0.5; // Need Ray Color
-            _TracedShadowTexture[coordSS] = 0.5;
-            _ShadowMomentstexture[coordSS] = float3(0.5, 0, 0);
+        _SSDirShadowmapTexture[coordSS] = 0.5; // Need Ray Color
+        _TracedShadowTexture[coordSS] = 0.5;
+        _ShadowMomentstexture[coordSS] = float3(0.5, 0, 0);
 
-            uint rayIndexOffset = 0;
-            InterlockedAdd(_ShadowRayIndirectBuffer[0], 1, rayIndexOffset);
-            _ShadowRayCoordBuffer[rayIndexOffset] = EncodeRayCoord(coordSS);
-        }
+        uint rayIndexOffset = 0;
+        InterlockedAdd(_ShadowRayIndirectBuffer[0], 1, rayIndexOffset);
+        _ShadowRayCoordBuffer[rayIndexOffset] = EncodeRayCoord(coordSS);
 
         needIndirect = true;
     }
@@ -283,13 +282,9 @@ void CLASSIFY_TILES(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupInde
     // Write per tile data.
     if (groupIndex == 0 && gTileCount > 0)
     {
-        uint tileOffset = 0;
-        uint prevGroupCnt;
-        // We are filling up an indirect argument buffer for DispatchIndirect.
-        // The buffer contains {groupCntX, groupCntY, groupCntZ} = {groupCnt, 0, 0}.
-        // Current thread contorls 4 pixels.
-        InterlockedAdd(g_DispatchIndirectBuffer[0], 4, prevGroupCnt);
-        tileOffset = prevGroupCnt / 4; // 4x 8x8 groups per a 16x16 tile
+        uint tileOffset;
+        // DispatchIndirect uses {tileCount, 4, 1}: four 8x8 groups per 16x16 tile.
+        InterlockedAdd(g_DispatchIndirectBuffer[0], 1, tileOffset);
         g_TileList[tileOffset] = EncodeTileIndex(tileID.xy);
     }
 
@@ -302,11 +297,13 @@ void CLASSIFY_TILES(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupInde
 
 
 [numthreads(SCREENSPACE_SHADOWS_GROUP_SIZE, SCREENSPACE_SHADOWS_GROUP_SIZE, 1)]
-void PCSS_FILTER(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint groupId : SV_GroupID)
+void PCSS_FILTER(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 {
     uint2 coordSS;
     uint2 tileCoord;
-    InitializeDispatchThreadIdFromTileList(groupId, groupThreadId, tileCoord, coordSS);
+    InitializeDispatchThreadIdFromTileList(groupId.xy, groupThreadId, tileCoord, coordSS);
+    if (coordSS.x >= (uint)_ScreenSize.x || coordSS.y >= (uint)_ScreenSize.y)
+        return;
 
     if (_PCSSTexture[coordSS] == 0.0 || _PCSSTexture[coordSS] == 1.0)
         return;
@@ -488,17 +485,20 @@ void InitializeGroupSharedMemory(uint2 dThreadId, uint2 gThreadId)
 
 
 [numthreads(SCREENSPACE_SHADOWS_GROUP_SIZE, SCREENSPACE_SHADOWS_GROUP_SIZE, 1)]
-void BILATERAL_FILTER(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint groupId : SV_GroupID)
+void BILATERAL_FILTER(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 {
     uint2 coordSS;
     uint2 tileCoord;
-    InitializeDispatchThreadIdFromTileList(groupId, groupThreadId, tileCoord, coordSS);
+    InitializeDispatchThreadIdFromTileList(groupId.xy, groupThreadId, tileCoord, coordSS);
     // coordSS = dispatchThreadId.xy;
 
     uint2 coordGroup = groupThreadId.xy;
     InitializeGroupSharedMemory(coordSS, coordGroup);
 
     GroupMemoryBarrierWithGroupSync();
+
+    if (coordSS.x >= (uint)_ScreenSize.x || coordSS.y >= (uint)_ScreenSize.y)
+        return;
 
     CoordData center = LoadFromGroupSharedMemory(coordGroup);
     float2 screenUV = coordSS * _ScreenSize.zw + (0.5 * _ScreenSize.zw);

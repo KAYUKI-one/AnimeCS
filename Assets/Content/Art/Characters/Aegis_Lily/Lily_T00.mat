@@ -400,7 +400,7 @@ Material:
     - _FoldoutShadowRampEnd: 0
     - _FoldoutTex: 0
     - _FoldoutTexEnd: 0
-    - _FringeShadowWeight: 0.18
+    - _FringeShadowWeight: 0.06
     - _GSAAStrength: 0
     - _GlitterAngleRandomize: 0
     - _GlitterApplyShape: 0
@@ -445,10 +445,10 @@ Material:
     - _IDMaskPrior7: 0
     - _IDMaskPrior8: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.52
-    - _IndirDiffUpDirSH: 0.08
+    - _IndirDiffIntensity: 0.42
+    - _IndirDiffUpDirSH: 0.55
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.42
+    - _IndirSpecIntensity: 0.03
     - _Invisible: 0
     - _LightMaxLimit: 1.15
     - _LightMinLimit: 0.29
@@ -614,15 +614,15 @@ Material:
     - _ShadowMainStrength: 1
     - _ShadowMaskType: 0
     - _ShadowNormalStrength: 1
-    - _ShadowOffset: 0.46
+    - _ShadowOffset: 0.42
     - _ShadowPostAO: 0
     - _ShadowReceive: 0.65
-    - _ShadowSmoothNdotL: 0.36
+    - _ShadowSmoothNdotL: 0.11
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.38
+    - _ShadowStrength: 0.22
     - _ShadowStrengthMaskLOD: 0
     - _ShiftBackfaceUV: 0
-    - _Smoothness: 0.62
+    - _Smoothness: 0.08
     - _SpecularBlur: 0
     - _SpecularBorder: 0.5
     - _SpecularNormalStrength: 1

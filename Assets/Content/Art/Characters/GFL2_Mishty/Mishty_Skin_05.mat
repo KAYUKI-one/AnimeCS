@@ -50,8 +50,8 @@ Material:
     - _AlphaClip: 0
     - _Cull: 0
     - _Cutoff: 0.28
-    - _DirectOcclusion: 0.3
-    - _DirectRimWidth: 0.3
+    - _DirectOcclusion: 0.1
+    - _DirectRimWidth: 0.38
     - _EnvColorLerp: 0.15
     - _FoldoutDirectLight: 0
     - _FoldoutDirectLightEnd: 0
@@ -68,35 +68,35 @@ Material:
     - _FoldoutTex: 0
     - _FoldoutTexEnd: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.42
-    - _IndirDiffUpDirSH: 0.18
+    - _IndirDiffIntensity: 0.38
+    - _IndirDiffUpDirSH: 0.2
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.02
+    - _IndirSpecIntensity: 0.055
     - _MainLightColorLerp: 0.18
     - _Metallic: 0
     - _NormalScale: 0
     - _Occlusion: 0.75
     - _OutLineNormalSource: 0
-    - _OutlineClampScale: 0.62
-    - _OutlineDirectLightingOffset: -0.2
+    - _OutlineClampScale: 0.65
+    - _OutlineDirectLightingOffset: 0.58
     - _OutlinePunctualLightingOffset: -1
     - _OutlineStencilComp: 6
-    - _OutlineWidth: 0.68
-    - _PunctualRimWidth: 0.315
+    - _OutlineWidth: 0.48
+    - _PunctualRimWidth: 0.399
     - _SHADOW_RAMP: 1
-    - _ShadowOffset: 0.4
-    - _ShadowSmoothNdotL: 0.24
+    - _ShadowOffset: 0.41
+    - _ShadowSmoothNdotL: 0.1
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.88
-    - _Smoothness: 0.02
+    - _ShadowStrength: 0.74
+    - _Smoothness: 0.1
     - _ToonFlagsKeywords: -1
     m_Colors:
     - _BaseColor: {r: 0.96, g: 1.07, b: 1.1, a: 1}
-    - _DirectRimBackCol: {r: 0.32, g: 0.38, b: 0.54, a: 0.45}
-    - _DirectRimFrontCol: {r: 0.24, g: 0.25, b: 0.27, a: 0.25}
+    - _DirectRimBackCol: {r: 0.34, g: 0.28, b: 0.32, a: 0.34}
+    - _DirectRimFrontCol: {r: 0.36, g: 0.27, b: 0.25, a: 0.24}
     - _EmissionCol: {r: 0, g: 0, b: 0, a: 1}
-    - _OutlineColor: {r: 0.54, g: 0.34, b: 0.34, a: 0.88}
-    - _OutlineDirectLightingColor: {r: 1, g: 0.98, b: 1, a: 0.38}
+    - _OutlineColor: {r: 0.44, g: 0.31, b: 0.31, a: 0.58}
+    - _OutlineDirectLightingColor: {r: 0.56, g: 0.44, b: 0.42, a: 0.28}
     - _OutlinePunctualLightingColor: {r: 1, g: 1, b: 1, a: 0.5}
     - _SelfEnvColor: {r: 0.16, g: 0.18, b: 0.25, a: 1}
     - _SelfLight: {r: 1.4, g: 1.38, b: 1.36, a: 1}

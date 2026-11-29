@@ -15,7 +15,7 @@ namespace AnimeCS.Play
         private void OpenRenderReview()
         {
             if (!InLobby || _preparing || _queuedStart || _changingMap || _renderReview != null) return;
-            _renderReview = new RenderReviewScreen(_document.rootVisualElement, _catalog, _presentation, CloseRenderReview);
+            _renderReview = new RenderReviewScreen(_document.rootVisualElement, _catalog, _presentation, CloseRenderReview, GraphicsOptions);
             _preview.Hide();
             _reviewPreviousMask = _camera.cullingMask;
             _reviewPreviousClearFlags = _camera.clearFlags;
@@ -25,7 +25,7 @@ namespace AnimeCS.Play
             {
                 _reviewPreviousVolumeMask = _baseData.volumeLayerMask;
                 _reviewPreviousPostProcessing = _baseData.renderPostProcessing;
-                _baseData.volumeLayerMask = LayerMask.GetMask("Render Review");
+                _baseData.volumeLayerMask = 0;
                 _baseData.renderPostProcessing = false;
             }
             _lobbyHost.style.display = DisplayStyle.None;

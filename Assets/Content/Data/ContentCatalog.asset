@@ -37,12 +37,8 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 7411ada682ec8194287079276cb9020f, type: 2}
   - {fileID: 11400000, guid: dd19b401d68736749b2a2131983df047, type: 2}
   - {fileID: 11400000, guid: 3b2ab2c2cded36a4d984b7a14ba0d07a, type: 2}
-  - {fileID: 11400000, guid: 06a44ac11b57d1245aea8686024f55af, type: 2}
-  - {fileID: 11400000, guid: e163976441d836d4582a308963f7a65b, type: 2}
   - {fileID: 11400000, guid: 07f2f71461b64cc42b3b2c3321a3e860, type: 2}
   - {fileID: 11400000, guid: d26709bb8d2317b43b95992f361cddbb, type: 2}
-  - {fileID: 11400000, guid: 10f7e19b689ab5e498d7ed4c98c5c3c1, type: 2}
-  - {fileID: 11400000, guid: a837939bd456ab44f820016d35f822d1, type: 2}
   - {fileID: 11400000, guid: 4f78cde5d0821e64f9f1b00f6d1ca062, type: 2}
   - {fileID: 11400000, guid: 32af2b8b08faef248874042b9b3b05f1, type: 2}
   - {fileID: 11400000, guid: 2a047be503cfe2d428acac2caa7f3307, type: 2}
@@ -59,35 +55,21 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 4a45ee27bcf22954c92b7ea5e4c2fe9c, type: 2}
   - {fileID: 11400000, guid: 1deab7fd00afd244d95a4049c9ca4706, type: 2}
   - {fileID: 11400000, guid: c9646f735480daa429f9bd260c59735f, type: 2}
-  - {fileID: 11400000, guid: fc998ea84db9a5242be79bcd05fefbb8, type: 2}
-  - {fileID: 11400000, guid: 7f7493e28310ab64e81636ead83637fc, type: 2}
-  - {fileID: 11400000, guid: 39a5a6ec63229ea439baf992b86de5df, type: 2}
-  - {fileID: 11400000, guid: d21eaa081a594804288a8ca7d7b73c04, type: 2}
-  - {fileID: 11400000, guid: 10b1cac9d18c6e34f9ab869b8b238792, type: 2}
-  - {fileID: 11400000, guid: 14f0272e8d9ec854f88f43fcef0c9309, type: 2}
-  - {fileID: 11400000, guid: a5c69e93dc0eee643afc136759b30814, type: 2}
-  - {fileID: 11400000, guid: a3c21a1a85e690a45996b0c555968f1f, type: 2}
-  - {fileID: 11400000, guid: cd48c2083c87bbf459401172573bde7d, type: 2}
-  - {fileID: 11400000, guid: 3326ff49709b34c43abf82dd9e916797, type: 2}
-  - {fileID: 11400000, guid: 36591aa4f0b9f6248b0fe64b88cdb6c8, type: 2}
-  - {fileID: 11400000, guid: 7d169f414e3469e49aa867ad43ac2d88, type: 2}
-  - {fileID: 11400000, guid: 5e0618a5b943b584592b4928167186a7, type: 2}
-  - {fileID: 11400000, guid: 4e0508f654fad6c49af21b53984bb0e4, type: 2}
   - {fileID: 11400000, guid: 364e72817a038bc4399effbc07851011, type: 2}
   - {fileID: 11400000, guid: d02f5c002ff0ccb4c8ebe6c6c840a716, type: 2}
+  - {fileID: 11400000, guid: 334dd9e1d6ff3264596fd2f723a13263, type: 2}
+  - {fileID: 11400000, guid: 0065ab46377b98f4ca426d789973abb0, type: 2}
+  - {fileID: 11400000, guid: 73c08abf84e8c784d93bd2341a69f20a, type: 2}
+  - {fileID: 11400000, guid: 178b58920a260764a966e24f824ed715, type: 2}
   _map: {fileID: 11400000, guid: ca26f863b78fdf149a86c4000df065ca, type: 2}
   _character: {fileID: 11400000, guid: dd19b401d68736749b2a2131983df047, type: 2}
   _outfit: {fileID: 11400000, guid: 3b2ab2c2cded36a4d984b7a14ba0d07a, type: 2}
   _seatOutfits:
   - {fileID: 11400000, guid: 3b2ab2c2cded36a4d984b7a14ba0d07a, type: 2}
   - {fileID: 11400000, guid: d26709bb8d2317b43b95992f361cddbb, type: 2}
+  - {fileID: 11400000, guid: 0065ab46377b98f4ca426d789973abb0, type: 2}
   - {fileID: 11400000, guid: d02f5c002ff0ccb4c8ebe6c6c840a716, type: 2}
-  - {fileID: 11400000, guid: 7f7493e28310ab64e81636ead83637fc, type: 2}
-  - {fileID: 11400000, guid: a837939bd456ab44f820016d35f822d1, type: 2}
-  - {fileID: 11400000, guid: 7d169f414e3469e49aa867ad43ac2d88, type: 2}
-  - {fileID: 11400000, guid: 4e0508f654fad6c49af21b53984bb0e4, type: 2}
-  - {fileID: 11400000, guid: a3c21a1a85e690a45996b0c555968f1f, type: 2}
-  - {fileID: 11400000, guid: 3326ff49709b34c43abf82dd9e916797, type: 2}
+  - {fileID: 11400000, guid: 178b58920a260764a966e24f824ed715, type: 2}
   _attackPistol: {fileID: 11400000, guid: c6229a5749d5fd04c859e42d06731efe, type: 2}
   _defendPistol: {fileID: 11400000, guid: be921e0e9a2c0804d9d06465da19608e, type: 2}
   _knife: {fileID: 11400000, guid: 432b8029701eba44884fe87cd5bcb8ec, type: 2}

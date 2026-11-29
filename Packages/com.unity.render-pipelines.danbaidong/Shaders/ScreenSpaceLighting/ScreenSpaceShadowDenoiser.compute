@@ -73,13 +73,13 @@ uint EncodeTileIndex(uint2 tileID)
     return (unity_StereoEyeIndex << TILE_INDEX_SHIFT_EYE) | (tileID.y << TILE_INDEX_SHIFT_Y) | (tileID.x << TILE_INDEX_SHIFT_X);
 }
 
-void InitializeDispatchThreadIdFromTileList(uint groupId, uint2 gThreadId, out uint2 tileCoord, out uint2 dThreadId)
+void InitializeDispatchThreadIdFromTileList(uint2 groupId, uint2 gThreadId, out uint2 tileCoord, out uint2 dThreadId)
 {
-    uint encodedTileIndex = g_TileList[groupId / 4];
+    uint encodedTileIndex = g_TileList[groupId.x];
 
     tileCoord = DecodeTileIndex(encodedTileIndex);
     dThreadId = tileCoord * SCREENSPACE_SHADOWS_TILE_SIZE
-              + uint2(groupId & 1, (groupId >> 1) & 1) * SCREENSPACE_SHADOWS_GROUP_SIZE
+              + uint2(groupId.y & 1, (groupId.y >> 1) & 1) * SCREENSPACE_SHADOWS_GROUP_SIZE
               + gThreadId;
 }
 
@@ -394,12 +394,12 @@ bool IsDisoccluded(uint2 coordSS, float deviceDepth, float2 motionVector, float3
 }
 
 [numthreads(SCREENSPACE_SHADOWS_GROUP_SIZE, SCREENSPACE_SHADOWS_GROUP_SIZE, 1)]
-void ACCUMULATE(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint groupId : SV_GroupID)
+void ACCUMULATE(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 {
     uint2 coordSS;
     uint2 tileCoord;
 
-    InitializeDispatchThreadIdFromTileList(groupId, groupThreadId, tileCoord, coordSS);
+    InitializeDispatchThreadIdFromTileList(groupId.xy, groupThreadId, tileCoord, coordSS);
     uint2 coordGroup = groupThreadId.xy;
 
     if ((groupThreadId.x == 0) && (groupThreadId.y == 0))
@@ -414,23 +414,25 @@ void ACCUMULATE(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadI
 
     CoordData curCoordData = LoadFromGroupSharedMemory(coordGroup);
     float currentData = curCoordData.color;
+
+    SearchSpatialRegion24x24(coordGroup);
+    GroupMemoryBarrierWithGroupSync();
+
+    // The neighborhood filter also synchronizes the entire group, including edge lanes.
+    float localNeighborhood = ComputeLocalNeighborhood(coordGroup);
+    if (coordSS.x >= (uint)_ScreenSize.x || coordSS.y >= (uint)_ScreenSize.y)
+        return;
+
     #if FINAL_PASS
     _SSDirShadowmapTexture[coordSS] = currentData;
     #else
     _MeanVarianceTexture[coordSS] = float2(currentData, 0);
     #endif
 
-    // Compute groupAllInLight 
-    SearchSpatialRegion24x24(coordGroup);
-    GroupMemoryBarrierWithGroupSync();
-    // Skip all neighbor in light/shadow
     if (groupAllInLight == 1u || groupAllInShadow == 1u)
     {
         _ShadowMomentstexture[coordSS] = float3(currentData, 0, 1);
-        // return;
     }
-
-    float localNeighborhood = ComputeLocalNeighborhood(coordGroup);
 
     // Reject the sky/background groupAllInShadow
     float depth = curCoordData.depth;
@@ -665,16 +667,19 @@ void InitializeGroupSharedMemory(int2 dThreadId, uint2 gThreadId)
 
 
 [numthreads(SCREENSPACE_SHADOWS_GROUP_SIZE, SCREENSPACE_SHADOWS_GROUP_SIZE, 1)]
-void BILATERAL_FILTER(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint groupId : SV_GroupID)
+void BILATERAL_FILTER(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 {
     uint2 coordSS;
     uint2 tileCoord;
-    InitializeDispatchThreadIdFromTileList(groupId, groupThreadId, tileCoord, coordSS);
+    InitializeDispatchThreadIdFromTileList(groupId.xy, groupThreadId, tileCoord, coordSS);
 
     uint2 coordGroup = groupThreadId.xy;
     InitializeGroupSharedMemory(coordSS, coordGroup);
 
     GroupMemoryBarrierWithGroupSync();
+
+    if (coordSS.x >= (uint)_ScreenSize.x || coordSS.y >= (uint)_ScreenSize.y)
+        return;
 
     CoordData center = LoadFromGroupSharedMemory(coordGroup);
     float2 screenUV = coordSS * _ScreenSize.zw + (0.5 * _ScreenSize.zw);
@@ -903,11 +908,11 @@ void ApplyEdgeAvoidAtrousStep(uint2 coordGroup, int stepSize, CoordData centerDa
 }
 
 [numthreads(SCREENSPACE_SHADOWS_GROUP_SIZE, SCREENSPACE_SHADOWS_GROUP_SIZE, 1)]
-void EdgeAvoidATrousWavelet(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint groupId : SV_GroupID)
+void EdgeAvoidATrousWavelet(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 {
     uint2 coordSS;
     uint2 tileCoord;
-    InitializeDispatchThreadIdFromTileList(groupId, groupThreadId, tileCoord, coordSS);
+    InitializeDispatchThreadIdFromTileList(groupId.xy, groupThreadId, tileCoord, coordSS);
 
     uint2 coordGroup = groupThreadId.xy;
     InitializeGroupSharedMemory(coordSS, coordGroup);
@@ -944,7 +949,8 @@ void EdgeAvoidATrousWavelet(uint3 dispatchThreadId : SV_DispatchThreadID, uint2 
     ApplyEdgeAvoidAtrousStep(coordGroup, 4, centerData, curMean, centerStdDeviation, meanResult);
 
 
-    _SSDirShadowmapTexture[coordSS] = meanResult;
+    if (coordSS.x < (uint)_ScreenSize.x && coordSS.y < (uint)_ScreenSize.y)
+        _SSDirShadowmapTexture[coordSS] = meanResult;
 }
 
 

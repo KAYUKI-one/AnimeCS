@@ -63,9 +63,9 @@ Material:
     - _Cull: 0
     - _Cutoff: 0.28
     - _DirectOcclusion: 0.04
-    - _DirectRimWidth: 0.25
+    - _DirectRimWidth: 0.26
     - _EnvColorLerp: 0.15
-    - _FaceFormWeight: 0.1
+    - _FaceFormWeight: 0.46
     - _FaceSdfUV3: 0
     - _FoldoutDirectLight: 0
     - _FoldoutDirectLightEnd: 0
@@ -84,12 +84,12 @@ Material:
     - _FoldoutTex: 0
     - _FoldoutTexEnd: 0
     - _FringeShadowSource: 0
-    - _FringeShadowWeight: 0.55
+    - _FringeShadowWeight: 0.5
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.45
-    - _IndirDiffUpDirSH: 0.18
+    - _IndirDiffIntensity: 0.38
+    - _IndirDiffUpDirSH: 0.2
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.015
+    - _IndirSpecIntensity: 0.025
     - _MainLightColorLerp: 0.24
     - _Metallic: 0
     - _NormalScale: 1
@@ -98,32 +98,32 @@ Material:
     - _NoseSpecSlider: 0
     - _Occlusion: 0.2
     - _OutLineNormalSource: 0
-    - _OutlineClampScale: 0.62
-    - _OutlineDirectLightingOffset: -0.2
+    - _OutlineClampScale: 0.65
+    - _OutlineDirectLightingOffset: 0.58
     - _OutlinePunctualLightingOffset: -1
     - _OutlineStencilComp: 6
-    - _OutlineWidth: 0.52
-    - _PunctualRimWidth: 0.2625
+    - _OutlineWidth: 0.48
+    - _PunctualRimWidth: 0.27299997
     - _SHADOW_RAMP: 1
     - _SceneShadowWeight: 0
-    - _ShadowOffset: 0.46
-    - _ShadowSmoothNdotL: 0.48
+    - _ShadowOffset: 0.42
+    - _ShadowSmoothNdotL: 0.11
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.88
-    - _Smoothness: 0.02
+    - _ShadowStrength: 0.74
+    - _Smoothness: 0.04
     - _ToonFlagsKeywords: 3
     m_Colors:
     - _BaseColor: {r: 0.97, g: 1.105, b: 1.15, a: 1}
     - _BaseColorOutter: {r: 1, g: 1, b: 1, a: 1}
-    - _DirectRimBackCol: {r: 0.32, g: 0.38, b: 0.54, a: 0.45}
-    - _DirectRimFrontCol: {r: 0.24, g: 0.25, b: 0.27, a: 0.25}
+    - _DirectRimBackCol: {r: 0.32, g: 0.27, b: 0.32, a: 0.34}
+    - _DirectRimFrontCol: {r: 0.32, g: 0.25, b: 0.24, a: 0.22}
     - _EmissionCol: {r: 0, g: 0, b: 0, a: 1}
     - _FaceFrontDirWS: {r: 0, g: 0, b: 1, a: 0}
     - _FaceRightDirWS: {r: 1, g: 0, b: 0, a: 0}
     - _HeadCenterWS: {r: 0, g: 0, b: 0, a: 1}
-    - _NoseSpecColor: {r: 1, g: 0.96, b: 0.94, a: 0.08}
-    - _OutlineColor: {r: 0.56, g: 0.36, b: 0.36, a: 0.86}
-    - _OutlineDirectLightingColor: {r: 1, g: 0.98, b: 1, a: 0.38}
+    - _NoseSpecColor: {r: 1, g: 0.97, b: 0.95, a: 0.16}
+    - _OutlineColor: {r: 0.46, g: 0.31, b: 0.31, a: 0.62}
+    - _OutlineDirectLightingColor: {r: 0.56, g: 0.44, b: 0.42, a: 0.28}
     - _OutlinePunctualLightingColor: {r: 1, g: 1, b: 1, a: 0.5}
     - _SelfEnvColor: {r: 0.16, g: 0.18, b: 0.25, a: 1}
     - _SelfLight: {r: 1.4, g: 1.38, b: 1.36, a: 1}

@@ -62,6 +62,25 @@ namespace AnimeCS.Editor
             controller.AddParameter("Strafe", AnimatorControllerParameterType.Float);
             controller.AddParameter("Vertical", AnimatorControllerParameterType.Float);
             controller.AddParameter("AirTurn", AnimatorControllerParameterType.Float);
+            controller.AddParameter("Style", AnimatorControllerParameterType.Float);
+
+            Motion StyleMotion(string clipName)
+            {
+                var clip = loadedClips[clipName];
+                if (!loadedClips.TryGetValue(clipName + "Neutral", out var neutral)) return clip;
+
+                var tree = new BlendTree
+                {
+                    name = clipName + " Style",
+                    blendType = BlendTreeType.Simple1D,
+                    blendParameter = "Style",
+                    useAutomaticThresholds = false
+                };
+                tree.AddChild(clip, 0f);
+                tree.AddChild(neutral, 1f);
+                AssetDatabase.AddObjectToAsset(tree, controller);
+                return tree;
+            }
 
             var sm = controller.layers[0].stateMachine;
             var idle = sm.AddState("AnimeIdle");
@@ -69,13 +88,13 @@ namespace AnimeCS.Editor
             sm.defaultState = idle;
 
             var run = sm.AddState("AnimeRun");
-            run.motion = loadedClips["AnimeRun"];
+            run.motion = StyleMotion("AnimeRun");
 
             var crouch = sm.AddState("DuckIdle");
             crouch.motion = duckIdle ? duckIdle : loadedClips["AnimeIdle"];
 
             var walk = sm.AddState("AnimeWalk");
-            walk.motion = loadedClips["AnimeWalk"];
+            walk.motion = StyleMotion("AnimeWalk");
 
             var pose = sm.AddState("AnimePose");
             pose.motion = loadedClips["AnimePose"];
@@ -104,19 +123,50 @@ namespace AnimeCS.Editor
 
         private static void AddBlinkLayer(AnimatorController controller)
         {
+            // Lifelike asymmetric anime blink (fast close 0.065s, soft hold 0.03s, gentle slow open 0.14s) + natural double-blink
+            // Preserves 7.4s loop & peak=100 at t=2.235s for RenderReviewCaptureTests!
             var clip = new AnimationClip { name = "Relaxed blink", frameRate = 60f };
             var curve = new AnimationCurve();
-            foreach (var key in new[] { new Keyframe(0, 0), new Keyframe(2.14f, 0),
-                         new Keyframe(2.22f, 100), new Keyframe(2.25f, 100), new Keyframe(2.40f, 0),
-                         new Keyframe(6.06f, 0), new Keyframe(6.14f, 100), new Keyframe(6.31f, 0),
-                         new Keyframe(7.4f, 0) })
+            foreach (var key in new[] {
+                         new Keyframe(0.00f, 0f),
+                         new Keyframe(2.155f, 0f),
+                         new Keyframe(2.220f, 100f),
+                         new Keyframe(2.250f, 100f),
+                         new Keyframe(2.390f, 0f),
+                         // Natural subtle double-blink later in the cycle
+                         new Keyframe(5.68f, 0f),
+                         new Keyframe(5.745f, 96f),
+                         new Keyframe(5.770f, 96f),
+                         new Keyframe(5.90f, 0f),
+                         new Keyframe(6.07f, 0f),
+                         new Keyframe(6.135f, 100f),
+                         new Keyframe(6.160f, 100f),
+                         new Keyframe(6.31f, 0f),
+                         new Keyframe(7.40f, 0f) })
                 curve.AddKey(key);
-            foreach (string path in new[] { "Aegis_Lily/Lily", "Ember_Firefly/Firefly", "GFL2_Mishty/Mishty" })
+            for (int i = 0; i < curve.length; i++)
+                AnimationUtility.SetKeyLeftTangentMode(curve, i, AnimationUtility.TangentMode.ClampedAuto);
+            for (int i = 0; i < curve.length; i++)
+                AnimationUtility.SetKeyRightTangentMode(curve, i, AnimationUtility.TangentMode.ClampedAuto);
+            foreach (string modelPath in new[]
             {
-                string modelPath = "Assets/Content/Art/Characters/" + path + ".fbx";
+                "Assets/Content/Art/Characters/Aegis_Lily/Lily.fbx",
+                "Assets/Content/Art/Characters/Aegis_LilyMain/LilyMain.fbx",
+                "Assets/Content/Art/Characters/GFL2_Mishty/Mishty.fbx",
+                "Assets/Content/Art/Characters/Aegis_Rover/Rover.fbx",
+                CastArtImport.SuomiFbx
+            })
+            {
                 var model = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
-                var skin = model.GetComponentsInChildren<SkinnedMeshRenderer>(true)
-                    .Single(r => r.sharedMesh.GetBlendShapeIndex("ShowcaseBlink") >= 0);
+                var skin = model ? model.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                    .FirstOrDefault(r => r.sharedMesh && r.sharedMesh.GetBlendShapeIndex("ShowcaseBlink") >= 0) : null;
+                if (!skin)
+                {
+                    AssetDatabase.ImportAsset(modelPath, ImportAssetOptions.ForceUpdate);
+                    model = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+                    skin = model.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                        .Single(r => r.sharedMesh && r.sharedMesh.GetBlendShapeIndex("ShowcaseBlink") >= 0);
+                }
                 string bindingPath = AnimationUtility.CalculateTransformPath(skin.transform, model.transform);
                 var binding = EditorCurveBinding.FloatCurve(bindingPath, typeof(SkinnedMeshRenderer), "blendShape.ShowcaseBlink");
                 AnimationUtility.SetEditorCurve(clip, binding, curve);

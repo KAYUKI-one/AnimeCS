@@ -15,6 +15,8 @@ namespace AnimeCS.Editor
     {
         private const string Art = "Assets/Content/Art";
         private const string MotionPath = Art + "/Characters/Locomotion.controller";
+        internal const string SuomiFolder = Art + "/Characters/GFL2_Suomi";
+        internal const string SuomiFbx = SuomiFolder + "/Suomi.fbx";
         [Serializable]
         private sealed class Member
         {
@@ -236,7 +238,15 @@ namespace AnimeCS.Editor
                     if (!texture && character)
                     {
                         string actor = Path.GetFileNameWithoutExtension(path);
-                        if (original.name.EndsWith("_Lash", StringComparison.OrdinalIgnoreCase))
+                        if (original.name == "Rover_Lash")
+                            texture = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/Rover_T02.png");
+                        else if (original.name == "Rover_Skin")
+                            texture = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/Rover_T03.png");
+                        else if (original.name is "LilyMain_Skin" or "LilyMain_Stockings")
+                            texture = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/LilyMain_Down.png");
+                        else if (original.name == "LilyMain_Lash")
+                            texture = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/LilyMain_Face.png");
+                        else if (original.name.EndsWith("_Lash", StringComparison.OrdinalIgnoreCase))
                             texture = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/" + actor + "_T01.png");
                         else if (original.name.EndsWith("_Skin", StringComparison.OrdinalIgnoreCase) ||
                                  original.name.EndsWith("_Stockings", StringComparison.OrdinalIgnoreCase))
@@ -446,6 +456,58 @@ namespace AnimeCS.Editor
             machine.AddState("Land").motion = clips["Land"];
             EditorUtility.SetDirty(ac);
             return ac;
+        }
+    }
+
+    internal sealed class SuomiArtImport : AssetPostprocessor
+    {
+        private void OnPreprocessModel()
+        {
+            if (assetPath != CastArtImport.SuomiFbx || assetImporter is not ModelImporter importer) return;
+            importer.animationType = ModelImporterAnimationType.Human;
+            importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            importer.importAnimation = false;
+            importer.optimizeGameObjects = false;
+            importer.importBlendShapes = true;
+            importer.importNormals = ModelImporterNormals.Import;
+            importer.importBlendShapeNormals = ModelImporterNormals.None;
+            importer.importTangents = ModelImporterTangents.CalculateMikk;
+
+            // The PMX exporter names the deform legs and fingers for the Humanoid rig.
+            // Suomi has no canonical Jaw or UpperChest bone.
+            var description = importer.humanDescription;
+            description.human = HumanTrait.BoneName.Where(name => name != "Jaw" && name.Replace(" ", "") != "UpperChest")
+                .Select(name => new HumanBone
+                {
+                    humanName = name,
+                    boneName = name.Replace(" ", ""),
+                    limit = new HumanLimit { useDefaultValues = true }
+                }).ToArray();
+            importer.humanDescription = description;
+        }
+
+        private void OnPreprocessTexture()
+        {
+            if (!assetPath.StartsWith(CastArtImport.SuomiFolder + "/", StringComparison.Ordinal) ||
+                assetImporter is not TextureImporter importer) return;
+
+            if (assetPath.EndsWith("_Normal.png", StringComparison.Ordinal))
+            {
+                importer.textureType = TextureImporterType.NormalMap;
+                importer.sRGBTexture = false;
+            }
+            else if (assetPath.EndsWith("_RMO.png", StringComparison.Ordinal))
+            {
+                importer.sRGBTexture = false;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+            }
+            else if (assetPath.EndsWith("/SuomiFaceSDF.png", StringComparison.Ordinal))
+            {
+                importer.sRGBTexture = false;
+                importer.mipmapEnabled = false;
+                importer.wrapMode = TextureWrapMode.Clamp;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+            }
         }
     }
 }

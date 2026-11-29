@@ -80,12 +80,12 @@ Material:
     - _FoldoutShadowRampEnd: 0
     - _FoldoutTex: 0
     - _FoldoutTexEnd: 0
-    - _FringeShadowWeight: 0.18
+    - _FringeShadowWeight: 0.06
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.52
-    - _IndirDiffUpDirSH: 0.08
+    - _IndirDiffIntensity: 0.42
+    - _IndirDiffUpDirSH: 0.55
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.42
+    - _IndirSpecIntensity: 0.03
     - _MainLightColorLerp: 0.24
     - _Metallic: 0
     - _NormalScale: 1
@@ -102,11 +102,11 @@ Material:
     - _PunctualRimWidth: 2.75
     - _SHADOW_RAMP: 1
     - _SceneShadowWeight: 0
-    - _ShadowOffset: 0.46
-    - _ShadowSmoothNdotL: 0.36
+    - _ShadowOffset: 0.42
+    - _ShadowSmoothNdotL: 0.11
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.38
-    - _Smoothness: 0.62
+    - _ShadowStrength: 0.22
+    - _Smoothness: 0.08
     - _ToonFlagsKeywords: 1
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}

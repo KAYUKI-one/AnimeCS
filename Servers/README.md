@@ -1,12 +1,26 @@
 # AnimeCS Demo 联机与部署
 
-同一套服务可供本机两个客户端、局域网的两台电脑或 Debian 13 x86-64 主机使用。一个 Data 进程管理同一世界的账号和队伍。当前一个 Battle 进程承载一场十席位对局，每队大厅最多五人。热更新内容可以单独部署。
+同一套服务可供本机两个客户端、局域网的两台电脑或 Debian/Ubuntu VPS 使用。一个 Data 进程管理同一世界的账号和队伍。当前一个 Battle 进程承载一场十席位对局，每队大厅最多五人。热更新内容可以单独部署。
 
-| 角色 | 默认地址 | 持久数据 |
+| 角色与目录 | 默认端口 | 职责 |
 | --- | --- | --- |
-| Data | HTTP 127.0.0.1:27841 | SQLite 账号、会话、库存、配置、好友、队伍、聊天、每日任务、胜场 |
-| Battle | UDP 127.0.0.1:27840 | 50 Hz 权威模拟，25/50 Hz 快照，持久化入场、回合任务事件和终局结算 |
-| HotUpdate | HTTP 127.0.0.1:27842 | 不可变内容、各版本清单、当前发布指针 |
+| Data 数据服 [`Data/`](Data/) | HTTP `27841`，公网走 HTTPS 反代 | ASP.NET Core .NET 10 + SQLite，管理账号、背包、编队、任务和战斗结算，签发 HMAC 入场票据 |
+| Battle 战斗服 [`Battle/`](Battle/) | UDP `27840` | Linux Dedicated Server，校验共享密钥签出的入场票据，处理权威模拟、任务事件和终局结算 |
+| Asset 资源服 [`AssetR2/`](AssetR2/) 与 [`HotUpdate/`](HotUpdate/) | R2 公开 HTTPS，HotUpdate HTTP `27842` | 发布核心模型与展示资源，提供内容哈希、版本清单和当前发布指针 |
+
+## VPS 一键部署
+
+在 Debian 12/13 或 Ubuntu 22.04/24.04/26.04 上使用 systemd。Data 和 HotUpdate 支持从仓库源码发布，也支持部署现有构件。Battle 需要已构建的 Linux x86-64 Dedicated Server。`--artifacts` 指向包含 `Data/`、`Battle/` 或 `HotUpdate/` 的构件目录，默认使用仓库的 `Builds/Debian13`。已有 `.tar.gz` 可解包进该目录。[Microsoft Debian 安装说明](https://learn.microsoft.com/en-us/dotnet/core/install/linux-debian)，[Microsoft Ubuntu 安装说明](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install)
+
+```sh
+sudo bash Servers/deploy/deploy-vps.sh --role all --host game.example.com --artifacts /srv/animecs-artifacts
+```
+
+`--role` 也接受 `data`、`battle` 或 `hotupdate`。可用 `--ufw` 为所选角色添加端口规则。Data 和 HotUpdate 默认监听回环地址，需要将 HTTPS `/data`、`/updates` 分别反代到 `127.0.0.1:27841`、`127.0.0.1:27842`，并在转发时移除对应前缀。也可用 `--data-url`、`--update-url` 传入实际对外地址。Battle 默认监听所有 IPv4 接口，按需开放 UDP `27840`。
+
+共享凭据保存在 `/etc/animecs/animecs.env`，重部署时复用。角色覆盖项从 `/etc/animecs/data.env`、`battle.env` 和 `hotupdate.env` 读取，变量见 [部署模板](deploy/.env.example)。票据密钥映射到现有 Data/Battle 的 `ANIMECS_BATTLE_SECRET`，内部令牌映射到 Data 的 `ANIMECS_DATA_TOKEN`。管理员密码为预留配置，当前服务没有管理员登录端点。脚本在终端输出凭据与单独的客户端 JSON，向玩家分发 JSON 即可。部署保留旧发布目录供回退，当前运行版本由 `/opt/animecs/services/` 下的角色链接指向。
+
+资源发布到 R2 时，可同时设置 `--r2-public-url` 和 `--update-url` 为公开桶域名，使用 `--manifest-sha256` 传入上传器输出的指纹。资源上传与本机预演见 [R2 上传说明](AssetR2/README.md)。
 
 ## Windows 本地试玩
 

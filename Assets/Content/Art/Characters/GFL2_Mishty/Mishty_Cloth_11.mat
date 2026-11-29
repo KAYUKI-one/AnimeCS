@@ -68,24 +68,24 @@ Material:
     - _FoldoutTex: 0
     - _FoldoutTexEnd: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.4
+    - _IndirDiffIntensity: 0.34
     - _IndirDiffUpDirSH: 0.08
     - _IndirSpecCubeWeight: 0.5
-    - _IndirSpecIntensity: 0.38
+    - _IndirSpecIntensity: 0.26
     - _MainLightColorLerp: 0.18
     - _Metallic: 0.9
     - _NormalScale: 0.24
     - _Occlusion: 0.75
     - _OutLineNormalSource: 0
-    - _OutlineClampScale: 0.62
-    - _OutlineDirectLightingOffset: -0.2
+    - _OutlineClampScale: 0.65
+    - _OutlineDirectLightingOffset: 0.48
     - _OutlinePunctualLightingOffset: -1
     - _OutlineStencilComp: 6
     - _OutlineWidth: 0.85
     - _PunctualRimWidth: 0.1925
     - _SHADOW_RAMP: 1
     - _ShadowOffset: 0.42
-    - _ShadowSmoothNdotL: 0.36
+    - _ShadowSmoothNdotL: 0.34
     - _ShadowSmoothScene: 0.16
     - _ShadowStrength: 0.84
     - _Smoothness: 0.8
@@ -95,8 +95,8 @@ Material:
     - _DirectRimBackCol: {r: 0.32, g: 0.38, b: 0.54, a: 0.45}
     - _DirectRimFrontCol: {r: 0.35, g: 0.38, b: 0.43, a: 0.35}
     - _EmissionCol: {r: 0, g: 0, b: 0, a: 1}
-    - _OutlineColor: {r: 0.33896762, g: 0.33744273, b: 0.4136877, a: 0.9}
-    - _OutlineDirectLightingColor: {r: 1, g: 0.98, b: 1, a: 0.38}
+    - _OutlineColor: {r: 0.30130458, g: 0.2999491, b: 0.36772242, a: 0.62}
+    - _OutlineDirectLightingColor: {r: 0.42, g: 0.4, b: 0.44, a: 0.32}
     - _OutlinePunctualLightingColor: {r: 1, g: 1, b: 1, a: 0.5}
     - _SelfEnvColor: {r: 0.16, g: 0.18, b: 0.25, a: 1}
     - _SelfLight: {r: 1.4, g: 1.38, b: 1.36, a: 1}

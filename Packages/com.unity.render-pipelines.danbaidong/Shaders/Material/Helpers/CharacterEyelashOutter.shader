@@ -113,6 +113,7 @@ Shader "DanbaidongRP/Helpers/CharacterEyelashOutter"
             // Material Keywords
             #pragma shader_feature_local _SHADOW_RAMP
             #pragma shader_feature_local _INDIR_CUBEMAP
+            #pragma shader_feature_local _LASH_INK_MASK
 
             // -------------------------------------
             // Universal Pipeline keywords
@@ -329,6 +330,11 @@ Shader "DanbaidongRP/Helpers/CharacterEyelashOutter"
                 // Tex Sample
                 float4 mainTex = SAMPLE_TEXTURE2D(_BaseMapOutter, sampler_BaseMapOutter, lerp(UV, parallaxUV, parallaxMask));
                 alpha *= mainTex.a;
+                #if defined(_LASH_INK_MASK)
+                // Face-split lash meshes share opaque skin textures; fade out pale skin margins over bangs while keeping dark lash/brow ink crisp.
+                float lashInkLuma = dot(mainTex.rgb, float3(0.299, 0.587, 0.114));
+                alpha *= smoothstep(0.60, 0.34, lashInkLuma);
+                #endif
 
                 // Property prepare
                 float emission               = 1 - mainTex.a;
@@ -389,18 +395,8 @@ Shader "DanbaidongRP/Helpers/CharacterEyelashOutter"
                         float3 lightDirVS = TransformWorldToViewDir(lightDirWS);
                         lightDirVS = SafeNormalize(lightDirVS);
 
-                        // Shadow
-                        // Remap Shadow area for NPR diffuse, but we should use clampedNdotL for PBR specular.
+                        // Shadow: stylized through-hair eye/lash overlay must not be darkened by the bangs' own DXR/screen-space shadow.
                         float shadowAttenuation = 1;
-                        if (dirLightIndex == 0)
-                        {
-                            // Apply Shadows
-                            // TODO: add different direct light shadowmap
-                            shadowAttenuation = SAMPLE_TEXTURE2D(_ScreenSpaceShadowmapTexture, sampler_PointClamp, screenUV).x;
-                            #ifdef _PEROBJECT_SCREEN_SPACE_SHADOW
-                            shadowAttenuation = min(shadowAttenuation, SamplePerObjectScreenSpaceShadowmap(screenUV));
-                            #endif
-                        }
                         
                         float shadowNdotL = SigmoidSharp(halfLambert, _ShadowOffset, _ShadowSmoothNdotL * 5);
                         float shadowScene = SigmoidSharp(shadowAttenuation, 0.5, _ShadowSmoothScene * 5);
