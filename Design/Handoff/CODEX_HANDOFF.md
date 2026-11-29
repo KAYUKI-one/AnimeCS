@@ -259,3 +259,18 @@
 - 已删除 `E:\project\.animecs-{battle-build,battle-check,character-kit-check}-*` 三个遗留克隆目录，E 盘净释放 **22.33 GB**（剩余 **185.34 GB**）。
 - `RebuildDanbaidongCast`：`EXIT=0`；D3D11 PlayMode（`RenderReviewTests` + `CaptureReferenceLighting`）：**2/2 通过**；DX12 PlayMode（`VerifyDx12RayTracingStability`）：**1/1 通过**（默认开启与连续切角 `worstFrameLumJump 0.00004–0.00044`，`minOrbitLum=0.7896`，目视验收索米与漂泊者/莉莉光追眼部特写）。
 - `bash -n Servers/deploy/deploy-vps.sh` & `Servers/Battle/run-battle.sh`：**2/2 通过**；`upload_models_r2.py --dry-run`：**通过**；仓库密钥扫描 `SECRET_CHECK_CLEAN`。
+
+---
+
+## v17 — 防穿模关键帧动画/IK/背包碰撞 + 全对局渲染管线同步与 3v2 阵营 + R2 实传上线 + 最终单份 Windows Release
+
+### 1. 改动与交付
+- **防穿模动画、骨骼与碰撞**：[anime_showcase_motions.py](file:///e:/project/AnimeCS/ArtSource/Blender/anime_showcase_motions.py)、[AnimeShowcaseMotions.fbx](file:///e:/project/AnimeCS/Assets/Content/Art/Characters/AnimeShowcaseMotions.fbx)、[danbaidong_character_prep.py](file:///e:/project/AnimeCS/ArtSource/Blender/danbaidong_character_prep.py)、[Suomi.fbx](file:///e:/project/AnimeCS/Assets/Content/Art/Characters/GFL2_Suomi/Suomi.fbx)、[HumanoidSecondaryMotion.cs](file:///e:/project/AnimeCS/Assets/StylizedCharacters/Runtime/HumanoidSecondaryMotion.cs) — 重烘 7 段动画（实测最小双踝横距 `11.40 cm`、最大踝横滚 `0.01°`、最小腕髋横距 `23.22 cm`、最小肩外展 `19.87°`）；索米肩部天线外倾 `12°`（231 头姿 0 穿插，保留 656 顶点眨眼）并新增后背战术包防长发碰撞体。
+- **全游戏对局渲染管线与 3v2 阵营**：对局与靶场全面接入 DanbaidongRP 展示调色、`0.20` 描边、眨眼及 DXR 4 帧重武装；阵营调整为 3 攻（`Rover`、`Mishty`、`Suomi`）/ 2 守（`Lily`、`LilyMain`）。
+- **三端部署与 Cloudflare R2 实传**：`.gitignore` 加入 `id_vps_mcp`；`Servers/HotUpdate/Program.cs` 支持 `ANIMECS_R2_PUBLIC_URL` 302 跳转；`Servers/deploy/deploy-vps.sh` 支持 `--from-github` 稀疏拉取；新增 `Servers/deploy/deploy-from-windows.ps1`；`Servers/AssetR2/upload_models_r2.py` 升级 Windows TLS 证书自动定位与 8 线程并发并**已完成 5 角色（233 blob / `258.41 MB / 10 GB`）实传至 Cloudflare R2**（`updateManifestSha256=a1cc36e5deb31bb9a1dcbcc5133786f22b5d97c6449d873faf88a93d1f445bfd`）。
+- **磁盘清理与唯一最终 Windows Release**：释放 C 盘旧 VS/SDK 残留 `8.64 GB`（C 盘剩余 `12.67 GB`）与 `Builds\` 根重复旧包 `1.50 GB`；零报错打出最终单份 `Builds\Windows\AnimeCS.exe`（`1,848,245,799 bytes`, `0 errors`）。
+
+### 2. 定向验证
+- D3D11 PlayMode（`HumanoidSecondaryMotionTests` + `RenderReviewTests` + `CaptureReferenceLighting`）：**6/6 通过**。
+- DX12 PlayMode（`VerifyDx12RayTracingStability`）：**1/1 通过**（`worstFrameLumJump 0.00004–0.00019`，`msRtOn=3.99ms` vs `msRtOff=4.12ms`）。
+- `DesktopClientBuild.BuildWindows`：`EXIT=0`（0 errors）；R2 233/233 blob + manifest 上传成功。

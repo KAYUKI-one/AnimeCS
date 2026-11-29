@@ -123,3 +123,5 @@ InitTestScene*.unity*
 /Servers/**/.env
 /Servers/**/secrets.*
 /Servers/deploy/output/
+id_vps_mcp
+id_vps_mcp.*

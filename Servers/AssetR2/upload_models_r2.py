@@ -2,6 +2,7 @@
 """Publish the five showcase character folders to a Cloudflare R2 bucket."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -10,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import sys
 import tempfile
 from urllib.parse import urlsplit
@@ -126,6 +128,21 @@ class R2:
         self.secret = settings["R2_SECRET_ACCESS_KEY"]
         if not re.fullmatch(r"[A-Za-z0-9]+", self.access):
             raise ValueError("Invalid R2_ACCESS_KEY_ID")
+        self.ssl_context = self._build_ssl_context()
+
+    @staticmethod
+    def _build_ssl_context():
+        if ssl.get_default_verify_paths().cafile:
+            return ssl.create_default_context()
+        for candidate in (
+            os.environ.get("SSL_CERT_FILE"),
+            r"C:\Program Files\Git\mingw64\etc\ssl\certs\ca-bundle.crt",
+            r"C:\Program Files\Git\usr\ssl\certs\ca-bundle.crt",
+            r"C:\msys64\usr\ssl\certs\ca-bundle.crt",
+        ):
+            if candidate and Path(candidate).is_file():
+                return ssl.create_default_context(cafile=candidate)
+        return ssl.create_default_context()
 
     def request(self, method, key, digest=EMPTY_SHA, body=None, headers=None):
         # The bucket and object keys are fixed ASCII path segments. No URI escaping is needed.
@@ -145,7 +162,7 @@ class R2:
         signature = hmac.digest(signing_key, to_sign.encode(), "sha256").hex()
         signed["Authorization"] = (f"AWS4-HMAC-SHA256 Credential={self.access}/{scope}, "
                                    f"SignedHeaders={header_names}, Signature={signature}")
-        connection = http.client.HTTPSConnection(self.host, timeout=120)
+        connection = http.client.HTTPSConnection(self.host, timeout=120, context=self.ssl_context)
         try:
             connection.request(method, uri, body, signed)
             response = connection.getresponse()
@@ -207,7 +224,17 @@ def main():
         return
 
     r2 = R2(settings)
-    uploaded = sum(r2.upload_blob(digest, path, size) for digest, (path, size) in blobs.items())
+    uploaded = 0
+    done = 0
+    total_blobs = len(blobs)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(r2.upload_blob, digest, path, size) for digest, (path, size) in blobs.items()]
+        for fut in as_completed(futures):
+            if fut.result():
+                uploaded += 1
+            done += 1
+            if done % 25 == 0 or done == total_blobs:
+                print(f"Progress: {done}/{total_blobs} blobs checked ({uploaded} uploaded)", flush=True)
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
     staging = args.manifest.with_name(args.manifest.name + f".{os.getpid()}.tmp")
     try:

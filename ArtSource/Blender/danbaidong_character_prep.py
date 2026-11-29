@@ -23,7 +23,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 
 # Built-in role detection heuristics (portable across MMD / VRoid / anime characters)
@@ -760,6 +760,28 @@ def fit_lily_veil_chain(armature):
     print("  Fitted Lily_T07 SpringHair_Head_02 chain to the weighted veil hem", flush=True)
 
 
+def fit_suomi_antenna(body):
+    # Use the PMX radio's skin group, including its split UV islands. Turn around
+    # the actual socket in model space so both the weights and the mount stay intact.
+    group = next(g for g in body.vertex_groups if "_Antenna_" in g.name)
+    rig = body.find_armature()
+    pivot = rig.matrix_world @ rig.data.bones[group.name].head_local
+    tilt = Quaternion((0, 1, 0), math.radians(12))
+    to_mesh = body.matrix_world.inverted().to_3x3()
+    mesh = body.data
+    keys = mesh.shape_keys.key_blocks
+    for v in mesh.vertices:
+        if not any(g.group == group.index and g.weight > 0 for g in v.groups):
+            continue
+        offset = body.matrix_world @ v.co - pivot
+        # Keep the short portion seated inside the radio fixed.
+        blend = max(0.0, min(1.0, offset.z / .035))
+        delta = to_mesh @ ((tilt @ offset - offset) * (blend * blend * (3 - 2 * blend)))
+        for key in keys:
+            key.data[v.index].co += delta
+        v.co = keys[0].data[v.index].co
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
@@ -769,6 +791,7 @@ def main():
     parser.add_argument("--profile", default="")
     parser.add_argument("--out-dir", default="")
     parser.add_argument("--reset-hair-normals", action="store_true")
+    parser.add_argument("--antenna-only", action="store_true", help="Fit the antenna on a prepared Suomi without rebaking its shading")
     parser.add_argument("--veil-chain-only", action="store_true", help="Fit the Lily rig without rebaking an already prepared mesh")
     args = parser.parse_args(argv)
 
@@ -777,13 +800,16 @@ def main():
     out_dir = Path(args.out_dir).resolve() if args.out_dir else out_path.parent
     actor = args.actor or out_path.stem
     profile_cfg = PROFILES.get(args.profile.lower(), {})
+    if args.antenna_only and args.profile.lower() != "suomi":
+        parser.error("--antenna-only requires --profile suomi")
     if args.veil_chain_only and not profile_cfg.get("fit_veil_chain"):
         parser.error("--veil-chain-only requires --profile lily")
 
     print(f"[DanbaidongPrep] Processing {in_path} -> {out_path} (actor={actor}, profile={args.profile})", flush=True)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.fbx(filepath=str(in_path), use_custom_normals=True, ignore_leaf_bones=False)
+    bpy.ops.import_scene.fbx(filepath=str(in_path), use_custom_normals=True, ignore_leaf_bones=False,
+                             colors_type="LINEAR" if args.antenna_only else "SRGB")
 
     mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     armatures = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
@@ -798,7 +824,9 @@ def main():
     if profile_cfg.get("fit_veil_chain"):
         fit_lily_veil_chain(body.find_armature())
 
-    if not args.veil_chain_only:
+    if args.profile.lower() == "suomi":
+        fit_suomi_antenna(body)
+    if not args.veil_chain_only and not args.antenna_only:
         # 1. Material sub-region splitting (zero vertex changes)
         apply_material_splits(body, profile_cfg.get("splits"), source_dir=in_path.parent)
 

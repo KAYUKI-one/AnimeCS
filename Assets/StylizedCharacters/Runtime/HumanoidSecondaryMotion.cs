@@ -112,6 +112,7 @@ namespace StylizedCharacters
             AddCapsule(HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, .14f, upper);
             AddCapsule(HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, .14f, upper);
             AddCapsule(chest, HumanBodyBones.Neck, .28f, upper, name: "Back", forwardOffset: -.23f);
+            AddBackpackContacts(palette, upper);
             // Front upper chest / clavicle guard so long front hair & braids never clip into the chest/collar while running!
             AddCapsule(chest, HumanBodyBones.Neck, .34f, upper, BodyClearance * 1.15f, name: "FrontChest", forwardOffset: .24f);
             AddCapsule(HumanBodyBones.Neck, HumanBodyBones.Head, .42f, upper, BodyClearance, name: "NeckGuard");
@@ -608,6 +609,41 @@ namespace StylizedCharacters
         {
             foreach (var root in roots) if (root && joint.IsChildOf(root)) return true;
             return false;
+        }
+
+        private void AddBackpackContacts(Transform[] palette, List<SpringCapsuleCollider> group)
+        {
+            var chest = _animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            if (!chest) chest = _animator.GetBoneTransform(HumanBodyBones.Chest);
+            if (!chest) chest = _animator.GetBoneTransform(HumanBodyBones.Spine);
+            var left = _animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            var right = _animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            if (!chest || !left || !right) return;
+            float span = Vector3.Distance(left.position, right.position);
+            var back = -transform.forward;
+            Transform anchor = null;
+            float nearest = float.PositiveInfinity;
+            foreach (var node in palette)
+            {
+                if (node.name.IndexOf("bag", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    node.name.IndexOf("backpack", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                float depth = Vector3.Dot(node.position - chest.position, back);
+                if (depth < span * .25f || depth >= nearest) continue;
+                anchor = node;
+                nearest = depth;
+            }
+            if (!anchor) return;
+            // Suomi's main rear pack pivot sits below the flap. The second
+            // rounded crossbar follows the bulge lower down the rear panel.
+            var half = transform.right * (span * .40f);
+            AddRow("Backpack upper rim", anchor.position + (transform.up * .28f + back * .10f) * span, .29f);
+            AddRow("Backpack rear", anchor.position + (back * .40f - transform.up * .16f) * span, .36f);
+
+            void AddRow(string label, Vector3 center, float radius)
+            {
+                AddCapsule(label, chest, chest.InverseTransformPoint(center - half),
+                    chest.InverseTransformPoint(center + half), radius, group, .01f);
+            }
         }
 
         private void AddCapsule(HumanBodyBones from, HumanBodyBones to, float relativeRadius,

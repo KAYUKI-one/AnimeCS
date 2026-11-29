@@ -2,10 +2,13 @@
 set +x
 set -euo pipefail
 
-deploy_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+deploy_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-./deploy-vps.sh}")" && pwd)
 servers_dir=$(dirname -- "$deploy_dir")
-artifacts="$(dirname -- "$servers_dir")/Builds/Debian13"
-role=all host= data_url= update_url= r2_public="${R2_PUBLIC_URL:-}" manifest_pin= open_ufw=0
+artifacts=
+repo=https://github.com/KAYUKI-one/AnimeCS.git
+branch= from_github=0
+role=all host= data_url= update_url= r2_public="${ANIMECS_R2_PUBLIC_URL:-${R2_PUBLIC_URL:-}}" manifest_pin= open_ufw=0
+set_r2=0
 install_root=/opt/animecs/services
 env_file=/etc/animecs/animecs.env
 
@@ -14,6 +17,7 @@ usage() {
 Usage: sudo bash Servers/deploy/deploy-vps.sh --role all|data|battle|hotupdate --host HOST
        [--artifacts DIR] [--data-url HTTPS_URL] [--update-url HTTPS_URL]
        [--r2-public-url HTTPS_URL] [--manifest-sha256 SHA256] [--ufw]
+       [--from-github [REPO_URL]] [--branch BRANCH]
 EOF
 }
 
@@ -23,17 +27,22 @@ while (($#)); do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --ufw) open_ufw=1; shift; continue ;;
-        --role|--host|--artifacts|--data-url|--update-url|--r2-public-url|--manifest-sha256)
+        --from-github)
+            from_github=1; shift
+            if (( $# )) && [[ $1 != --* ]]; then repo=$1; shift; fi
+            continue ;;
+        --branch|--role|--host|--artifacts|--data-url|--update-url|--r2-public-url|--manifest-sha256)
             (($# >= 2)) && [[ $2 != --* ]] || fail "$1 requires a value" ;;
         *) fail "Unknown option: $1" ;;
     esac
     case "$1" in
         --role) role=$2 ;;
+        --branch) branch=$2; from_github=1 ;;
         --host) host=$2 ;;
         --artifacts) artifacts=$2 ;;
         --data-url) data_url=$2 ;;
         --update-url) update_url=$2 ;;
-        --r2-public-url) r2_public=$2 ;;
+        --r2-public-url) r2_public=$2; set_r2=1 ;;
         --manifest-sha256) manifest_pin=$2 ;;
     esac
     shift 2
@@ -49,7 +58,6 @@ esac
 [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || fail 'Pass an IPv4 address or DNS name with --host'
 [[ -z $manifest_pin || $manifest_pin =~ ^[[:xdigit:]]{64}$ ]] || fail 'Invalid manifest SHA-256'
 data_url=${data_url:-https://$host/data}
-update_url=${update_url:-https://$host/updates}
 for url in "$data_url" "$update_url" "$r2_public"; do
     [[ -z $url || $url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9./_~-]*)?$ ]] || fail 'Public URLs must be HTTPS base URLs'
 done
@@ -62,13 +70,49 @@ case "$ID:$VERSION_ID" in
 esac
 command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] || fail 'A running systemd is required'
 
+exec 9>/run/lock/animecs-deploy.lock
+flock -n 9 || fail 'Another AnimeCS deployment is running'
+export DEBIAN_FRONTEND=noninteractive
+if (( from_github )) || [[ ! -f $servers_dir/Data/AnimeCS.Data.csproj ]]; then
+    [[ $repo =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$ ]] || fail 'Use a public HTTPS Git repository URL'
+    if ! command -v git >/dev/null; then
+        apt-get update && apt-get install -y git ca-certificates </dev/null
+    fi
+    if [[ -z $branch ]]; then
+        if git ls-remote --exit-code --heads "$repo" refs/heads/codex/danbaidong-rp >/dev/null; then
+            branch=codex/danbaidong-rp
+        else
+            branch=main
+        fi
+    fi
+    git check-ref-format --branch "$branch" >/dev/null || fail 'Invalid branch name'
+    src=/opt/animecs/src
+    install -d /opt/animecs
+    if [[ ! -d $src/.git ]]; then
+        git clone --depth 1 --filter=blob:none --sparse --no-checkout --branch "$branch" "$repo" "$src"
+    else
+        [[ $(git -C "$src" remote get-url origin) == "$repo" ]] || fail "Repository mismatch at $src"
+        git -C "$src" diff --quiet && git -C "$src" diff --cached --quiet || fail "Local source changes at $src"
+    fi
+    # Data links four standalone DTO/rules files. Non-cone patterns avoid
+    # checking out any models or complete Unity asset directories.
+    git -C "$src" sparse-checkout set --no-cone '/Servers/' \
+        '/Assets/Scripts/Core/Match/MatchFormat.cs' '/Assets/Scripts/Infrastructure/Accounts/AccountState.cs' \
+        '/Assets/Scripts/Infrastructure/Accounts/AccountCredentials.cs' '/Assets/Scripts/Infrastructure/Networking/BattleTicket.cs'
+    git -C "$src" fetch --depth 1 --filter=blob:none origin "refs/heads/$branch"
+    git -C "$src" checkout --detach FETCH_HEAD
+    servers_dir=$src/Servers
+fi
+artifacts=${artifacts:-$(dirname -- "$servers_dir")/Builds/Debian13}
 need_runtime=0 need_sdk=0 need_battle=0
 declare -A artifact_sources=()
 for service in "${roles[@]}"; do
     if [[ $service == Battle ]]; then
         [[ $(uname -m) == x86_64 ]] || fail 'The Battle release requires Linux x86-64'
-        [[ -f $artifacts/Battle/AnimeCS.Battle.x86_64 ]] || fail "Provide a Linux Battle release under $artifacts/Battle"
-        artifact_sources[$service]="$artifacts/Battle"
+        battle_dir=$artifacts/Battle
+        if [[ ! -f $battle_dir/AnimeCS.Battle.x86_64 ]]; then battle_dir=$install_root/Battle; fi
+        [[ -f $battle_dir/AnimeCS.Battle.x86_64 ]] || fail "Provide a Linux Battle release under $artifacts/Battle"
+        artifact_sources[$service]="$battle_dir"
         need_battle=1
     else
         need_runtime=1
@@ -81,9 +125,6 @@ for service in "${roles[@]}"; do
     fi
 done
 
-exec 9>/run/lock/animecs-deploy.lock
-flock -n 9 || fail 'Another AnimeCS deployment is running'
-export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates openssl python3
 if (( need_battle )); then
@@ -141,6 +182,15 @@ if [[ ! -e $env_file ]]; then
     mv -T -- "$staging_env" "$env_file"
 fi
 chmod 600 "$env_file"
+if (( set_r2 )) || [[ -n $r2_public ]]; then
+    staging_env=$(mktemp /etc/animecs/animecs.env.XXXXXX)
+    sed '/^ANIMECS_R2_PUBLIC_URL=/d' "$env_file" > "$staging_env"
+    if [[ -n $r2_public ]]; then printf 'ANIMECS_R2_PUBLIC_URL=%s\n' "${r2_public%/}" >> "$staging_env"; fi
+    mv -T -- "$staging_env" "$env_file"
+else
+    r2_public=$(env_value "$env_file" ANIMECS_R2_PUBLIC_URL)
+fi
+update_url=${update_url:-${r2_public:-https://$host/updates}}
 for key in ANIMECS_TICKET_SECRET ANIMECS_INTERNAL_TOKEN ANIMECS_ADMIN_PASSWORD; do
     [[ $(env_value "$env_file" "$key") =~ ^[A-Za-z0-9_+/=-]{32,}$ ]] || fail "Configure $key in $env_file"
 done
@@ -233,10 +283,7 @@ for unit in "${services[@]}"; do
     status=$(systemctl is-active "$unit") || failed=1
     printf '%s %s\n' "$unit" "$status"
 done
-printf '\nDeployment credentials (%s)\n' "$env_file"
-for key in ANIMECS_TICKET_SECRET ANIMECS_INTERNAL_TOKEN ANIMECS_ADMIN_PASSWORD; do
-    printf '%s=%s\n' "$key" "$(env_value "$env_file" "$key")"
-done
+printf '\nDeployment credentials stored in %s\n' "$env_file"
 printf '\nanimecs-services.json\n'
 python3 - "$data_url" "$update_url" "$r2_public" "$manifest_pin" <<'PY'
 import json

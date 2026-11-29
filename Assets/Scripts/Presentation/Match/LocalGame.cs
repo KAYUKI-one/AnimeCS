@@ -8,6 +8,8 @@ using AnimeCS.Profile;
 using StylizedCharacters;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 using Cursor = UnityEngine.Cursor;
@@ -207,12 +209,23 @@ namespace AnimeCS.Play
 
         private UnityEngine.Rendering.Universal.UniversalAdditionalCameraData _baseData;
         private UnityEngine.Rendering.Volume _globalGrade;
+        private Volume _matchVolume;
+        private VolumeProfile _matchProfile;
+        private Shadows _matchShadows;
+        private int _matchWarmup;
+        private bool _matchRaySupported;
         private Light _sceneSun, _mapSun;
         private bool _mapOwnsLighting, _probesPending;
         private void ShowWarmup(int completed,int total) => _loading.ShaderProgress(completed,total);
         private void MapLight(bool inMatch)
         {
             if(_globalGrade) _globalGrade.sharedProfile=inMatch && SelectedMap && SelectedMap.CombatGrade?SelectedMap.CombatGrade:_presentation.daylightGrade;
+            if (_matchVolume)
+            {
+                _matchVolume.enabled = inMatch;
+                if (_baseData) _baseData.renderPostProcessing = inMatch || _presentation.daylightGrade;
+                ResetMatchShadows(inMatch && MatchPresentation.SupportsRayShadows);
+            }
             bool authored=inMatch && _mapSun;
             if (_mapOwnsLighting && _loadedMap.IsValid() && _loadedMap.isLoaded)
             {
@@ -231,9 +244,46 @@ namespace AnimeCS.Play
             RenderSettings.sun = authored ? _mapSun : _sceneSun;
         }
 
+        private void ResetMatchShadows(bool raySupported)
+        {
+            _matchRaySupported = raySupported;
+            _matchWarmup = raySupported ? MatchPresentation.RayWarmupRenders : 0;
+            SetMatchShadowMode(false);
+        }
+
+        private void SetMatchShadowMode(bool traced)
+        {
+            if (!_matchShadows) return;
+            MatchPresentation.SetShadowMode(_matchShadows, traced, 1 << AppearancePresenter.CharacterLayer);
+            foreach (var avatar in _avatars) avatar?.SetRasterShadow(!traced);
+        }
+
+        private void OnMatchCameraRendered(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera != _camera || !_matchVolume.enabled) return;
+            bool supported = MatchPresentation.SupportsRayShadows;
+            if (_matchRaySupported != supported) ResetMatchShadows(supported);
+            else if (MatchPresentation.FinishedRayWarmup(camera, _camera, ref _matchWarmup)) SetMatchShadowMode(true);
+        }
+
         private void ApplyDaylight()
         {
             _baseData=_camera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (_presentation.renderReviewGrade)
+            {
+                var volumeRoot = new GameObject("Match character grading") { layer = gameObject.layer };
+                volumeRoot.transform.SetParent(transform, false);
+                _matchVolume = volumeRoot.AddComponent<Volume>();
+                _matchVolume.enabled = false;
+                _matchVolume.isGlobal = true;
+                _matchVolume.priority = 20;
+                _matchVolume.sharedProfile = _presentation.renderReviewGrade;
+                _matchProfile = _matchVolume.profile;
+                _matchProfile.TryGet(out _matchShadows);
+                MatchPresentation.ConfigureRayBias(_matchProfile);
+                _camera.depthTextureMode |= DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
+                RenderPipelineManager.endCameraRendering += OnMatchCameraRendered;
+            }
             if(_presentation.daylightGrade)
             {
                 var grade=gameObject.AddComponent<UnityEngine.Rendering.Volume>();
@@ -791,6 +841,12 @@ namespace AnimeCS.Play
 
         private void OnDestroy()
         {
+            RenderPipelineManager.endCameraRendering -= OnMatchCameraRendered;
+            if (_matchProfile)
+            {
+                foreach (var effect in _matchProfile.components) Destroy(effect);
+                Destroy(_matchProfile);
+            }
             ReleaseRenderReview();
             if (_lobby != null)
             {

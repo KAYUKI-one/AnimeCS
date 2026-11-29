@@ -2,6 +2,7 @@ using AnimeCS.Content;
 using AnimeCS.Match;
 using StylizedCharacters;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace AnimeCS.Play
 {
@@ -75,7 +76,14 @@ namespace AnimeCS.Play
         private HitZone _hitZone;
         private static readonly int BaseMap = Shader.PropertyToID("_BaseMap"), MainTex = Shader.PropertyToID("_MainTex");
 
-        private SkinnedMeshRenderer[] _cueRenderers=System.Array.Empty<SkinnedMeshRenderer>();
+        // Render-only layer immediately below Local Body Hidden and Render Review.
+        internal const int CharacterLayer = 29;
+        private PerObjectShadowProjector _projector;
+        private bool _rasterShadow = true;
+        private readonly System.Collections.Generic.List<(Renderer renderer, int slot, Color rim)> _cueSlots = new();
+        private readonly System.Collections.Generic.List<(SkinnedMeshRenderer renderer, int shape)> _eyelids = new();
+        private float _blinkOffset;
+        private static readonly int OutlineWidth = Shader.PropertyToID("_OutlineWidth");
         private readonly MaterialPropertyBlock _cueBlock=new();
         private static readonly int FriendlyRim=Shader.PropertyToID("_RimColor");
         private bool _cueActive;
@@ -83,12 +91,50 @@ namespace AnimeCS.Play
         {
             if(_cueActive==visible)return;
             _cueActive=visible;
-            foreach(var renderer in _cueRenderers)
+            foreach (var (renderer, slot, rim) in _cueSlots)
             {
-                // This presenter owns the renderer-wide block on the character. Equipment skins use per-slot blocks.
-                if(visible) _cueBlock.SetColor(FriendlyRim,new Color(.36f,.9f,1f,.75f));
-                renderer.SetPropertyBlock(visible ? _cueBlock : null);
+                renderer.GetPropertyBlock(_cueBlock, slot);
+                _cueBlock.SetColor(FriendlyRim, visible ? new Color(.36f,.9f,1f,.75f) : rim);
+                renderer.SetPropertyBlock(_cueBlock, slot);
             }
+        }
+
+        internal void SetRasterShadow(bool enabled)
+        {
+            _rasterShadow = enabled;
+            if (_projector) _projector.enabled = enabled;
+        }
+
+        private void BindSurfaces(int seat)
+        {
+            _cueSlots.Clear();
+            _eyelids.Clear();
+            _cueActive = false;
+            _blinkOffset = Mathf.Repeat(seat * 1.37f, 4.1f);
+            foreach (var renderer in _stature.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.gameObject.layer = CharacterLayer;
+                if (renderer is SkinnedMeshRenderer skin && skin.sharedMesh)
+                {
+                    int blink = skin.sharedMesh.GetBlendShapeIndex("ShowcaseBlink");
+                    if (blink >= 0) _eyelids.Add((skin, blink));
+                }
+                var materials = renderer.sharedMaterials;
+                for (int slot = 0; slot < materials.Length; slot++)
+                {
+                    var mat = materials[slot];
+                    if (!mat) continue;
+                    renderer.GetPropertyBlock(_cueBlock, slot);
+                    if (mat.HasProperty(FriendlyRim))
+                        _cueSlots.Add((renderer, slot, _cueBlock.HasColor(FriendlyRim) ? _cueBlock.GetColor(FriendlyRim) : mat.GetColor(FriendlyRim)));
+                    if (!mat.HasProperty(OutlineWidth)) continue;
+                    _cueBlock.SetFloat(OutlineWidth, mat.GetFloat(OutlineWidth) * MatchPresentation.OutlineScale);
+                    renderer.SetPropertyBlock(_cueBlock, slot);
+                }
+            }
+            _projector = _stature.gameObject.AddComponent<PerObjectShadowProjector>();
+            _projector.farPlaneScale = 4f;
+            _projector.enabled = _rasterShadow;
         }
 
         public AppearancePresenter(ContentCatalog catalog, ArenaPawn actor, Transform camera, MatchPresentation style = null,GameObject objectiveModel=null)
@@ -144,11 +190,10 @@ namespace AnimeCS.Play
                 WearablePresenter.Apply(_catalog,_worn,outfit,false,body,_rig,localWearables);
                 if(_rig.Head)_rig.Head.localScale*=character.CombatHeadScale;
                 if (outfit != null) _rig.BindClothing(AddVisual(outfit.Model, _stature, Vector3.zero));
-                _cueRenderers=_stature.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-                _cueActive=false;
                 var mark = AddVisual(character.Insignia(_side), _stature, Vector3.zero);
                 bool followsSkin = mark && mark.GetComponentInChildren<SkinnedMeshRenderer>(true) && _rig.BindClothing(mark);
                 _mark = mark && !followsSkin ? mark.transform : null;
+                BindSurfaces(view.Seat);
                 _localBody=new FirstPersonBody(_third,outfit,localWearables);
             }
             if ((bodyChanged || gunChanged) && !gun) { Retire(_worldGun); _worldGun = null; }
@@ -240,6 +285,10 @@ namespace AnimeCS.Play
             if (_third != null && _third.activeInHierarchy)
             {
                 _rig.RestoreHitPose();
+                float blinkTime = Mathf.Repeat(Time.time + _blinkOffset, 4.1f);
+                float blink = blinkTime < .065f ? blinkTime / .065f : 1f - Mathf.InverseLerp(.095f, .235f, blinkTime);
+                foreach (var (skin, index) in _eyelids)
+                    skin.SetBlendShapeWeight(index, Mathf.SmoothStep(0, 100, blink));
                 var basis=_third.transform;
                 _rig.RelaxStance(_stanceWeight, PhysicsFootSurface.Shared, _footFloorHeight);
                 _rig.Look(basis,_lookYaw,_lookPitch);

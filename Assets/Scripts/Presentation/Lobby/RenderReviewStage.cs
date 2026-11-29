@@ -17,7 +17,6 @@ namespace AnimeCS.Play
 
         private const float DefaultBloomThreshold = .75f;
         private const float DefaultBloomIntensity = .52f;
-        private const int RayTracingWarmupRenders = 4;
 
         private readonly Scene _scene, _previousScene;
         private readonly GameObject _root;
@@ -31,17 +30,16 @@ namespace AnimeCS.Play
         private readonly Bloom _bloom;
         private readonly ColorAdjustments _colorAdjustments;
         private readonly Shadows _shadows;
-        private readonly RayTracingSettings _rayTracingSettings;
         private readonly MaterialPropertyBlock _surfaceProperties = new();
         private float _presetYaw, _presetPitch, _yawOffset, _pitchOffset;
-        private float _outlineScale = .2f, _rimScale = 1f, _presetRim;
+        private float _outlineScale = MatchPresentation.OutlineScale, _rimScale = 1f, _presetRim;
         internal float OutlineScale => _outlineScale;
         internal float BloomIntensity => _bloom ? _bloom.intensity.value : 0f;
         internal float BloomThreshold => _bloom ? _bloom.threshold.value : DefaultBloomThreshold;
         internal float Exposure => _colorAdjustments ? _colorAdjustments.postExposure.value : 0f;
         internal int AntialiasingIndex { get; private set; }
         internal string AntialiasingLabel => AntialiasingIndex == 0 ? "SMAA" : AntialiasingIndex == 1 ? "FXAA" : "无AA";
-        internal bool RayTracingSupported => SystemInfo.supportsRayTracing;
+        internal bool RayTracingSupported => MatchPresentation.SupportsRayShadows;
         private bool _rtDesired;
         private int _rtRearmFrames;
         internal bool RayTracingShadows => _rtDesired && SystemInfo.supportsRayTracing;
@@ -153,13 +151,7 @@ namespace AnimeCS.Play
                 SetBloom(DefaultBloomIntensity);
                 _grading.TryGet(out _colorAdjustments);
                 _grading.TryGet(out _shadows);
-                if (!_grading.TryGet(out _rayTracingSettings))
-                    _rayTracingSettings = _grading.Add<RayTracingSettings>(true);
-                // Distance-calibrated ray bias prevents DXR self-intersection z-fighting flicker when zoomed out to Full-Body view!
-                _rayTracingSettings.rayBias.Override(0.006f);
-                _rayTracingSettings.distantRayBias.Override(0.030f);
-                _rayTracingSettings.extendCameraCulling.Override(true);
-                _rayTracingSettings.cullingMode.Override(RTASCullingMode.None);
+                MatchPresentation.ConfigureRayBias(_grading);
                 // Lightweight 1-2 ray/pixel DXR shadows are actually faster (~5.0ms vs ~6.5ms on RTX 5070) and cleaner
                 // than raster shadowmaps + PerObjectShadow; auto-enable on DXR-capable GPUs (user toggle can disable anytime).
                 SetRayTracingShadows(SystemInfo.supportsRayTracing);
@@ -414,7 +406,7 @@ namespace AnimeCS.Play
         internal void SetRayTracingShadows(bool enabled)
         {
             if (!_shadows) return;
-            bool desired = enabled && SystemInfo.supportsRayTracing;
+            bool desired = enabled && RayTracingSupported;
             if (desired && !_rtDesired)
             {
                 _rtDesired = true;
@@ -430,38 +422,22 @@ namespace AnimeCS.Play
 
         private void ArmRayTracingReset()
         {
-            _rtRearmFrames = RayTracingWarmupRenders;
+            _rtRearmFrames = MatchPresentation.RayWarmupRenders;
             _shadows.rayTracing.Override(false);
             if (_projector) _projector.enabled = false;
         }
 
         private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)
         {
-            if (_rtRearmFrames == 0 || camera != _camera || !_camera.enabled || !_texture) return;
-            if (--_rtRearmFrames == 0 && _rtDesired) ApplyRayTracingActive(true);
+            if (_texture && _rtDesired && MatchPresentation.FinishedRayWarmup(camera, _camera, ref _rtRearmFrames))
+                ApplyRayTracingActive(true);
         }
 
         private void ApplyRayTracingActive(bool active)
         {
-            _shadows.rayTracing.Override(active);
+            MatchPresentation.SetShadowMode(_shadows, active, 1 << _layer);
             if (_projector)
                 _projector.enabled = !active;
-            if (active)
-            {
-                // Route Render Review avatar into CAST_SHADOW_CHARACTER so RayTracingShadows.raytrace applies
-                // DanbaidongRP's character normal offset + half-direction face/hair self-shadow softening,
-                // and activate the Temporal Accumulator + EAW Denoiser with non-zero dirShadowPenumbra.
-                _shadows.characterLayerMask.Override(1 << _layer);
-                _shadows.dirShadowPenumbra.Override(0.035f);
-                _shadows.characterNormalOffset.Override(0.006f);
-                _shadows.characterHalfDirScale.Override(0.65f);
-                _shadows.denoiser.Override(true);
-                _shadows.edgeAvoidingWaveletBlur.Override(true);
-            }
-            else
-            {
-                _shadows.perObjectShadowPenumbra.Override(0.36f);
-            }
         }
 
         private static void SetArchitecturalFill(Material mat, Color emission)

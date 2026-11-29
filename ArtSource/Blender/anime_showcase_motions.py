@@ -354,23 +354,11 @@ def _retarget_bvh_to_donor(rig, action_name, bvh_path, min_len, max_len, finger_
             w[side + "UpperLeg"] = (thigh_m @ rest_frames[side + "UpperLeg"].transposed()).to_quaternion()
             w[side + "LowerLeg"] = (shin_m @ rest_frames[side + "LowerLeg"].transposed()).to_quaternion()
 
-            u_foot = (toe_p - foot_p).normalized()
-            # Apply constant flat-stance pitch calibration around local foot left axis
-            foot_left = Vector((0.0, 0.0, 1.0)).cross(-u_foot)
-            if foot_left.length < 1e-4:
-                foot_left = pelvis_left
-            else:
-                foot_left.normalize()
-            u_foot_cal = (Quaternion(foot_left, flat_foot_pitch[side]) @ u_foot).normalized()
-            shin_left = knee_pole.cross(u_shin)
-            if shin_left.length < 1e-4:
-                shin_left = pelvis_left
-            else:
-                shin_left.normalize()
-                if shin_left.dot(pelvis_left) < 0.0:
-                    shin_left = -shin_left
-            foot_m = _ortho_basis(u_foot_cal, shin_left)
-            foot_q = (foot_m @ rest_frames[side + "Foot"].transposed()).to_quaternion()
+            foot = toe_p - foot_p
+            rest_foot = rest[side + "Toes"].head_local - rest[side + "Foot"].head_local
+            rest_pitch = math.atan2(rest_foot.z, -rest_foot.y)
+            pitch = math.atan2(foot.z, math.hypot(foot.x, foot.y)) + flat_foot_pitch[side]
+            foot_q = Quaternion((1, 0, 0), rest_pitch - pitch)
             w[side + "Foot"] = foot_q
             # Keep toes softly aligned with foot yaw/pitch
             w[side + "Toes"] = foot_q
@@ -403,9 +391,9 @@ def _retarget_bvh_to_donor(rig, action_name, bvh_path, min_len, max_len, finger_
             u_la = (hd_p - el_p).normalized()
             # Gentle outward dress-clearance abduction so graceful hands never plunge into wide anime skirts
             if arm_clear_deg > 0.0:
-                clear_q = Quaternion(chest_fwd, -sign * math.radians(arm_clear_deg))
+                clear_q = Quaternion(chest_fwd, sign * math.radians(arm_clear_deg))
                 u_ua = (clear_q @ u_ua).normalized()
-                u_la = (clear_q @ u_la).normalized()
+                u_la = (clear_q @ u_la + sign * .045 * chest_left).normalized()
 
             ua_m = _ortho_basis(u_ua, elbow_pole)
             la_m = _ortho_basis(u_la, elbow_pole)
@@ -465,6 +453,23 @@ def _retarget_bvh_to_donor(rig, action_name, bvh_path, min_len, max_len, finger_
         heads, rotations = {}, {}
         for bn in write_order:
             if bn in w:
+                # Limit signed endpoint X after loop blending. Keep the mocap
+                # sagittal direction and bone length, including the knee pole.
+                if bn.endswith(("UpperLeg", "LowerLeg", "UpperArm", "LowerArm")):
+                    side = "Left" if bn.startswith("Left") else "Right"
+                    sign = 1 if side == "Left" else -1
+                    joint = bn[len(side):]
+                    tip, margin = {"UpperLeg": ("LowerLeg", .062), "LowerLeg": ("Foot", .057),
+                                   "UpperArm": ("LowerArm", .225), "LowerArm": ("Hand", .318)}[joint]
+                    b = rest[bn]
+                    start = heads[b.parent.name] + rotations[b.parent.name] @ (b.head_local - b.parent.head_local)
+                    ray = w[bn] @ (rest[side + tip].head_local - b.head_local)
+                    min_x = margin + sign * (heads["Hips"].x - start.x)
+                    if sign * ray.x < min_x:
+                        x = min(min_x, ray.length * .97)
+                        yz = Vector((0, ray.y, ray.z)).normalized() * math.sqrt(ray.length_squared - x*x)
+                        new_ray = Vector((sign * x, yz.y, yz.z))
+                        w[bn] = ray.rotation_difference(new_ray) @ w[bn]
                 _set_bone(rig, rest, heads, rotations, shift, bn, w[bn], frame=frame)
         for side in ("Left", "Right"):
             _pose_fingers(rig, rest, heads, rotations, shift, side, rotations[side + "Hand"], finger_curl, frame, spread=0.035)
@@ -486,7 +491,7 @@ def pose_anime(rig, action_name, frac, frame):
     c = math.cos(tau)
 
     # Coordinate convention of AnimeCS Blender rig: +X = Left, -Y = Front, +Z = Up
-    if action_name == "AnimeIdle":
+    if action_name in ("AnimeIdle", "AnimeCrouch"):
         # Living 6.0s Wuthering Waves / Azur Promilia anime RPG idle:
         breath = 0.5 - 0.5 * math.cos(2.0 * tau)
         breath_lag = 0.5 - 0.5 * math.cos(2.0 * tau - 0.55)
@@ -497,6 +502,8 @@ def pose_anime(rig, action_name, frac, frame):
         dip = -0.010 + 0.0045 * breath
         hip_x = 0.018 + 0.009 * weight_sway
         shift = Vector((hip_x, 0.0, dip))
+        if action_name == "AnimeCrouch":
+            shift += Vector((0, .075, -.285))
 
         hip_rot = Quaternion((0, 1, 0), 0.042 + 0.014 * weight_sway) @ Quaternion((0, 0, 1), -0.045 + 0.015 * math.cos(tau))
         _set_bone(rig, rest, heads, rotations, shift, "Hips", hip_rot, frame=frame)
@@ -532,6 +539,9 @@ def pose_anime(rig, action_name, frac, frame):
             lat_out = 0.160 if sign > 0 else 0.148
             fwd_off = (-0.048 if sign > 0 else -0.028) + 0.011 * arm_lag
             hand_goal = ua_pos + Vector((sign * (lat_out + 0.006 * breath_lag), fwd_off, -arm_len * (0.935 - 0.010 * breath_lag)))
+            hand_goal = ua_pos + Quaternion((0, -1, 0), sign * math.radians(11)) @ (hand_goal - ua_pos)
+            if action_name == "AnimeCrouch":
+                hand_goal += Vector((sign * .025, -.08, .085))
             _two_bone(rig, rest, heads, rotations, shift, ua, la, hd, hand_goal, Vector((sign * 0.48, 0.84, -0.14)), frame=frame)
             hand_rot = Quaternion((0, 1, 0), sign * (-0.16 + 0.03 * wrist_lag)) @ Quaternion((1, 0, 0), -0.10 + 0.035 * wrist_lag) @ rotations[la]
             _set_bone(rig, rest, heads, rotations, shift, hd, hand_rot, frame=frame)
@@ -570,6 +580,7 @@ def pose_anime(rig, action_name, frac, frame):
             else:
                 hand_goal = ua_pos + Vector((-0.145, -0.05, -arm_len * 0.90))
                 hint = Vector((-0.55, 0.80, -0.15))
+            hand_goal = ua_pos + Quaternion((0, -1, 0), sign * math.radians(11)) @ (hand_goal - ua_pos)
             _two_bone(rig, rest, heads, rotations, shift, ua, la, hd, hand_goal, hint, frame=frame)
             hand_rot = Quaternion((0, 1, 0), sign * -0.18) @ Quaternion((1, 0, 0), -0.15) @ rotations[la]
             _set_bone(rig, rest, heads, rotations, shift, hd, hand_rot, frame=frame)
@@ -595,10 +606,50 @@ def _smooth_action(act):
                 kp.handle_right_type = "AUTO_CLAMPED"
 
 
+def verify_export(path):
+    """Read the exported takes back and measure signed donor-space distances in metres."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = 30
+    bpy.ops.import_scene.fbx(filepath=str(path.resolve()), anim_offset=0)
+    rig = next(o for o in scene.objects if o.type == "ARMATURE")
+    bones = rig.pose.bones
+    actions = [a for a in bpy.data.actions if a.name.split("|")[-1].startswith("Anime")]
+    if len(actions) != 7:
+        raise ValueError(f"Expected seven exported takes, found {len(actions)}")
+    for act in actions:
+        rig.animation_data.action = act
+        ankle = knee = wrist = shoulder = math.inf
+        roll = 0
+        first, last = (round(f) for f in act.frame_range)
+        for frame in range(first, last + 1):
+            scene.frame_set(frame)
+            def point(name):
+                return rig.matrix_world @ bones[name].head
+            ankle = min(ankle, point("LeftFoot").x - point("RightFoot").x)
+            knee = min(knee, point("LeftLowerLeg").x - point("RightLowerLeg").x)
+            for side, sign in (("Left", 1), ("Right", -1)):
+                foot = bones[side + "Foot"]
+                delta = foot.matrix.to_quaternion() @ foot.bone.matrix_local.to_quaternion().inverted()
+                lateral = rig.matrix_world.to_quaternion() @ (delta @ Vector((1, 0, 0)))
+                roll = max(roll, abs(math.degrees(math.asin(max(-1, min(1, lateral.z))))))
+                wrist = min(wrist, sign * (point(side + "Hand").x - point(side + "UpperLeg").x))
+                arm = point(side + "LowerArm") - point(side + "UpperArm")
+                shoulder = min(shoulder, math.degrees(math.atan2(sign * arm.x, -arm.z)))
+        print(f"{act.name} frames={last-first+1} ankle={ankle*100:.2f}cm knee={knee*100:.2f}cm "
+              f"roll={roll:.2f}deg wrist_to_hip={wrist*100:.2f}cm shoulder={shoulder:.2f}deg", flush=True)
+        if ankle < .10 or knee <= 0 or roll > 1 or wrist < .16 or shoulder <= 0:
+            raise ValueError(f"Clearance check failed for {act.name}")
+
+
 def main():
-    args = sys.argv[sys.argv.index("--") + 1:]
-    donor_fbx = Path(args[0])
-    out_fbx = Path(args[1])
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    characters = Path(__file__).resolve().parents[2] / "Assets/Content/Art/Characters"
+    if args and args[0] == "--verify":
+        verify_export(characters / "AnimeShowcaseMotions.fbx")
+        return
+    donor_fbx = Path(args[0]) if args else characters / "Aegis_Rover/Rover.fbx"
+    out_fbx = Path(args[1]) if args else characters / "AnimeShowcaseMotions.fbx"
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=str(donor_fbx), automatic_bone_orientation=False)
@@ -614,7 +665,7 @@ def main():
     anim = rig.animation_data_create()
 
     # 1. Stylized living Idle & Figurine Pose
-    for name, length, steps in (("AnimeIdle", 180, 36), ("AnimePose", 120, 20)):
+    for name, length, steps in (("AnimeIdle", 180, 36), ("AnimeCrouch", 180, 36), ("AnimePose", 120, 20)):
         act = bpy.data.actions.new(name)
         act.use_fake_user = True
         anim.action = act
@@ -626,12 +677,12 @@ def main():
 
     # 2. Genuine Bandai Namco Studio Motion Capture Walk & Run (Feminine + Neutral styles)
     mocap_specs = [
-        ("AnimeWalk",        MOCAP_DIR / "dataset-1_walk_feminine_001.bvh", 28, 42, 0.28, 4.5, 0.85),
-        ("AnimeRun",         MOCAP_DIR / "dataset-1_run_feminine_001.bvh",  18, 28, 0.48, 4.0, 0.88),
-        ("AnimeWalkNeutral", MOCAP_DIR / "dataset-2_walk_normal_001.bvh",   28, 42, 0.30, 4.5, 0.90),
-        ("AnimeRunNeutral",  MOCAP_DIR / "dataset-2_run_normal_001.bvh",    18, 28, 0.54, 2.0, 0.90),
+        ("AnimeWalk",        MOCAP_DIR / "dataset-1_walk_feminine_001.bvh", 28, 42, 0.28, 12, 0.85),
+        ("AnimeRun",         MOCAP_DIR / "dataset-1_run_feminine_001.bvh",  18, 28, 0.48, 14, 0.88),
+        ("AnimeWalkNeutral", MOCAP_DIR / "dataset-2_walk_normal_001.bvh",   28, 42, 0.30, 12, 0.90),
+        ("AnimeRunNeutral",  MOCAP_DIR / "dataset-2_run_normal_001.bvh",    18, 28, 0.54, 14, 0.90),
     ]
-    exported_count = 2
+    exported_count = 3
     for name, bvh_path, lo, hi, curl, clear_deg, lean in mocap_specs:
         if not bvh_path.exists():
             raise FileNotFoundError(f"Missing Bandai Namco BVH mocap clip: {bvh_path}")

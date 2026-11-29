@@ -860,7 +860,8 @@ def main():
             moved += 1
         print(f"  Exporting ShowcaseBlink ({moved}/{len(blink)} PMX vertices)", flush=True)
 
-    # Suomi runs the standalone prep once on the raw FBX so normals are blended only once.
+    # Keep the named antenna group and its rest socket on the raw Suomi rig.
+    # Standalone prep uses them to fit the antenna before baking normals and UVs.
     if profile != "suomi":
         role_by_slot = {i: prep.default_role(m.name) for i, m in enumerate(me.materials)}
         if profile == "lilymain":

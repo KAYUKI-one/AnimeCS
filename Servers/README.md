@@ -10,6 +10,25 @@
 
 ## VPS 一键部署
 
+在 Windows 工程根目录运行下面两行。第一行上传五个角色并输出清单指纹，所需的桶凭据从本机环境或被 Git 忽略的 `Servers/AssetR2/.env` 读取。第二行把示例 IP、域名换成自己的值，使用工程根目录的 `id_vps_mcp` 登录。首次连接按 OpenSSH 的提示核对主机指纹。脚本会自动收紧私钥的 Windows 文件权限。
+
+```powershell
+.\Servers\AssetR2\upload-models-r2.ps1
+.\Servers\deploy\deploy-from-windows.ps1 -VpsIp 203.0.113.10 -User root -Role all -R2PublicUrl "https://assets.example.com"
+```
+
+默认由 VPS 从 GitHub 获取 `Servers/` 和 Data 编译所需的四个共享 C# 文件，源码保存在 `/opt/animecs/src`。分支优先选 `codex/danbaidong-rp`，其次选 `main`，也可传 `-Branch`。本地代码尚未推送时，在第二行末尾加 `-UploadLocal`，脚本会将本机服务源码及依赖打包，通过 SSH 上传并部署。非 root 用户需要能免交互执行 sudo。
+
+首次部署 `all` 或 `battle` 需要 Linux 战斗服构件。将它放在本机 `Builds/Debian13/Battle/`，上述两种模式都会自动携带。VPS 也可通过 `--artifacts` 指定自己的构件目录，重部署可复用已安装的 Battle。只部署数据服或热更新服时分别传 `-Role data` 或 `-Role hotupdate`。
+
+只有一个 Linux 部署脚本时也能直接运行，无需手动传源码。将下面的主机名换成实际的公网域名。
+
+```sh
+sudo bash deploy-vps.sh --from-github --role hotupdate --host game.example.com --r2-public-url https://assets.example.com
+```
+
+热更新有两种接法。现有游戏客户端用**直连 R2**，把 `animecs-services.json` 的 `updateUrl` 设为桶的公开 HTTPS 地址，模型和清单都由 R2 发送，VPS 不承担下载流量。传入 `--r2-public-url` 时脚本默认输出这套配置。**经 HotUpdate 跳转**适用于允许 HTTP 重定向的下载器。把其入口设为 VPS 的 `/updates`，HotUpdate 会根据 `/etc/animecs/animecs.env` 中的 `ANIMECS_R2_PUBLIC_URL` 为清单及有效哈希的资源返回 302，文件仍由 R2 发送。现有游戏客户端禁用了自动跳转。清空该变量后 HotUpdate 继续从本机发布目录提供文件。
+
 在 Debian 12/13 或 Ubuntu 22.04/24.04/26.04 上使用 systemd。Data 和 HotUpdate 支持从仓库源码发布，也支持部署现有构件。Battle 需要已构建的 Linux x86-64 Dedicated Server。`--artifacts` 指向包含 `Data/`、`Battle/` 或 `HotUpdate/` 的构件目录，默认使用仓库的 `Builds/Debian13`。已有 `.tar.gz` 可解包进该目录。[Microsoft Debian 安装说明](https://learn.microsoft.com/en-us/dotnet/core/install/linux-debian)，[Microsoft Ubuntu 安装说明](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install)
 
 ```sh
@@ -18,7 +37,7 @@ sudo bash Servers/deploy/deploy-vps.sh --role all --host game.example.com --arti
 
 `--role` 也接受 `data`、`battle` 或 `hotupdate`。可用 `--ufw` 为所选角色添加端口规则。Data 和 HotUpdate 默认监听回环地址，需要将 HTTPS `/data`、`/updates` 分别反代到 `127.0.0.1:27841`、`127.0.0.1:27842`，并在转发时移除对应前缀。也可用 `--data-url`、`--update-url` 传入实际对外地址。Battle 默认监听所有 IPv4 接口，按需开放 UDP `27840`。
 
-共享凭据保存在 `/etc/animecs/animecs.env`，重部署时复用。角色覆盖项从 `/etc/animecs/data.env`、`battle.env` 和 `hotupdate.env` 读取，变量见 [部署模板](deploy/.env.example)。票据密钥映射到现有 Data/Battle 的 `ANIMECS_BATTLE_SECRET`，内部令牌映射到 Data 的 `ANIMECS_DATA_TOKEN`。管理员密码为预留配置，当前服务没有管理员登录端点。脚本在终端输出凭据与单独的客户端 JSON，向玩家分发 JSON 即可。部署保留旧发布目录供回退，当前运行版本由 `/opt/animecs/services/` 下的角色链接指向。
+共享凭据保存在 `/etc/animecs/animecs.env`，重部署时复用。角色覆盖项从 `/etc/animecs/data.env`、`battle.env` 和 `hotupdate.env` 读取，变量见 [部署模板](deploy/.env.example)。票据密钥映射到现有 Data/Battle 的 `ANIMECS_BATTLE_SECRET`，内部令牌映射到 Data 的 `ANIMECS_DATA_TOKEN`。管理员密码为预留配置。终端会输出可分发的客户端 JSON。部署保留旧发布目录供回退，当前运行版本由 `/opt/animecs/services/` 下的角色链接指向。
 
 资源发布到 R2 时，可同时设置 `--r2-public-url` 和 `--update-url` 为公开桶域名，使用 `--manifest-sha256` 传入上传器输出的指纹。资源上传与本机预演见 [R2 上传说明](AssetR2/README.md)。
 

@@ -62,6 +62,8 @@ namespace AnimeCS.Editor
                 var def = AssetDatabase.LoadAssetAtPath<CharacterDefinition>($"Assets/Content/Data/Characters/{ActiveCharacterNames[i]}.asset");
                 if (!def) continue;
                 var so = new SerializedObject(def);
+                so.FindProperty("_faction").enumValueIndex =
+                    (int)(ActiveCharacterNames[i] is "Lily" or "LilyMain" ? Side.Defend : Side.Attack);
                 CharacterFringeBake.Bind(so, activeFbxPaths[i]);
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
@@ -85,7 +87,6 @@ namespace AnimeCS.Editor
             var characterData = new SerializedObject(character);
             characterData.FindProperty("_displayName").stringValue = label;
             characterData.FindProperty("_archived").boolValue = false;
-            characterData.FindProperty("_faction").enumValueIndex = (int)Side.Defend;
             characterData.FindProperty("_model").objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
             if (controller) characterData.FindProperty("_controller").objectReferenceValue = controller;
             characterData.FindProperty("_headwearOffset").vector3Value = Vector3.up * headwearHeight;

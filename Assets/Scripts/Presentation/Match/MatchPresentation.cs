@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UIElements;
 
 namespace AnimeCS.Play
@@ -6,6 +8,34 @@ namespace AnimeCS.Play
     [CreateAssetMenu(menuName = "AnimeCS/界面与交火反馈")]
     public sealed class MatchPresentation : ScriptableObject
     {
+        internal const float OutlineScale = .20f;
+        internal const int RayWarmupRenders = 4;
+        internal static bool SupportsRayShadows => UniversalRenderPipeline.asset && UniversalRenderPipeline.asset.supportsRayTracing;
+
+        internal static void ConfigureRayBias(VolumeProfile profile)
+        {
+            if (!profile.TryGet<RayTracingSettings>(out var settings)) settings = profile.Add<RayTracingSettings>(true);
+            settings.rayBias.Override(.006f);
+            settings.distantRayBias.Override(.030f);
+            settings.extendCameraCulling.Override(true);
+            settings.cullingMode.Override(RTASCullingMode.None);
+        }
+
+        internal static void SetShadowMode(Shadows shadows, bool traced, int characterMask)
+        {
+            shadows.rayTracing.Override(traced);
+            shadows.characterLayerMask.Override(characterMask);
+            shadows.dirShadowPenumbra.Override(.035f);
+            shadows.characterNormalOffset.Override(.006f);
+            shadows.characterHalfDirScale.Override(.65f);
+            shadows.denoiser.Override(true);
+            shadows.edgeAvoidingWaveletBlur.Override(true);
+            shadows.perObjectShadowPenumbra.Override(.36f);
+        }
+
+        internal static bool FinishedRayWarmup(Camera rendered, Camera owner, ref int remaining) =>
+            remaining > 0 && rendered == owner && owner.isActiveAndEnabled && --remaining == 0;
+
         [Header("UI Toolkit 布局")]
         public VisualTreeAsset lobby, hud;
         public StyleSheet theme;

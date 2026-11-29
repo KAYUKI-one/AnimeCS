@@ -26,7 +26,7 @@ MonoBehaviour:
   _weaponSocket: 
   _fringeMesh: {fileID: 4300000, guid: a2742295c64872d46b67ce56e34a6317, type: 2}
   _fringeMaterial: {fileID: 2100000, guid: ee163d16faa21624999c03b2805d5466, type: 2}
-  _faction: 1
+  _faction: 0
   _battlePortrait: {fileID: 0}
   _headwearOffset: {x: 0, y: 0.064, z: 0}
   _faceAnchor: {x: 0, y: 0, z: 0}
