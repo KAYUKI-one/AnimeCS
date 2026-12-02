@@ -36,6 +36,8 @@ namespace AnimeCS.Play
         private double _nextRoomCheck;
         private const int ActiveRoomPollSeconds=10;
         private string _onlineRoom;
+        private int _onlineRenderTick;
+        private readonly Vector3[] _lastReplicaFeet = new Vector3[LocalMatch.Seats];
         private string _eventRun;
         private int _completedRounds;
         internal string BattleConnectionError { get; private set; }
@@ -83,6 +85,7 @@ namespace AnimeCS.Play
 
             _loading.TeamTitles(true);
             var self=_online.PlayView;
+            _onlineRenderTick = self.Match.Tick;
             for (int i=0;i<_replicas.Length;i++)
             {
                 _replicas[i] ??= new ReplicaPort();
@@ -144,11 +147,13 @@ namespace AnimeCS.Play
             if (!_online.Connected) { OnlineFailure("重连战斗服务器超时，已返回大厅"); return; }
             var self=_online.PlayView;
             ReadPlayerInput(self,pause,shop);
+            PredictTrigger(self);
             _time=Math.Min(_time+Time.unscaledDeltaTime,4d/MatchRules.TickRate);
             while (_time>=1d/MatchRules.TickRate)
             {
                 _time-=1d/MatchRules.TickRate;
                 _online.SubmitFrom(_keyboard,self);
+                _onlineRenderTick = Mathf.Min(_onlineRenderTick + 1, self.Match.Tick + SeatMotionPrediction.MaxLead);
             }
             RenderOnline();
             UpdatePointer();
@@ -157,12 +162,17 @@ namespace AnimeCS.Play
         private void RenderOnline()
         {
             var self=_online.PlayView;
-            self.Position=_online.PredictedPosition;
+            float alpha = Mathf.Clamp01((float)(_time * MatchRules.TickRate));
+            _online.RenderPrediction(alpha, Time.unscaledDeltaTime, out self.Position, out self.Motion.Crouch);
             var watched=self.Health>0 ? self : _online.WatchTeam();
+            if (watched.Seat >= 0 && watched.Seat != self.Seat) SampleReplicaMotion(ref watched);
+            _onlineRenderTick = Mathf.Max(self.Match.Tick, _onlineRenderTick);
+            var cameraView = watched;
+            cameraView.Match.Tick = _onlineRenderTick;
             bool mouseLook=watched.Seat==self.Seat && !_online.Finished;
             bool orbit=Orbiting(watched);
             var eye=watched.Position+Vector3.up*SeatMovement.EyeHeight(watched.Motion.Crouch);
-            PositionCamera(watched,eye,mouseLook,1);
+            PositionCamera(cameraView, eye, mouseLook, alpha);
             for (int i=0;i<_replicas.Length;i++)
             {
                 var member=_online.Member(i,out bool visible);
@@ -174,6 +184,8 @@ namespace AnimeCS.Play
                     visible=true;
                 }
                 else if (i==self.Seat) member=self;
+                else if (visible && member.Health > 0) SampleReplicaMotion(ref member);
+                _lastReplicaFeet[i] = member.Position;
                 member.Match=self.Match;member.DisplayId=_onlineNames[i];
                 _onlineAllyTags[i]=_online.CanIdentifyAlly(i);
                 _replicas[i].State=member;
@@ -182,7 +194,8 @@ namespace AnimeCS.Play
                 {
                     _avatars[i].BeforeAnimation();
                     _actors[i].PresentReplica(member.Position,member.Yaw,member.Pitch,member.Motion.Crouch);
-                    _avatars[i].Present(member,i==watched.Seat && !orbit);
+                    member.Match.Tick = _onlineRenderTick;
+                    _avatars[i].Present(member, i==watched.Seat && !orbit, alpha);
                     _shown[i]=true;
                 }
                 else if (_shown[i]) { _avatars[i].Hide(); _shown[i]=false; }
@@ -191,7 +204,19 @@ namespace AnimeCS.Play
             if(watched.Seat>=0) watched=_replicas[watched.Seat].State;
             DrawWorld(_online.WorldView,watched.Seat<0,self.Match.Tick);
             _hud.Present(self,watched,_hudSeats,_onlineMenu);
-            _audio.Present(watched);
+            _audio.Present(watched, alpha: alpha, appliedInput: _online.AppliedInputSequence, roster: _online);
+        }
+
+        private void SampleReplicaMotion(ref SeatView member)
+        {
+            // The public roster supplies interpolated transforms. Recover gait without disclosing extra network state.
+            float dt = Time.unscaledDeltaTime;
+            Vector3 delta = member.Position - _lastReplicaFeet[member.Seat];
+            Vector3 velocity = _shown[member.Seat] && dt > .0001f && delta.sqrMagnitude < 6.25f ? delta / dt : Vector3.zero;
+            member.Motion.Velocity = Vector2.ClampMagnitude(new Vector2(velocity.x, velocity.z), 8f);
+            member.Motion.VerticalSpeed = velocity.y;
+            member.Motion.Grounded = Physics.Raycast(member.Position + Vector3.up * .12f, Vector3.down, .34f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         }
 
         private void OnlineFailure(string reason)

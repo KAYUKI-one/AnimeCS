@@ -19,6 +19,7 @@
             <ui:Label name="pause-title" class="section-heading"/>
             <ui:Label name="room-feedback" picking-mode="Ignore"/>
             <ui:Button name="resume" text="继续比赛"/>
+            <ui:Button name="toggle-perspective" text="切换第一 / 第三人称　V" tooltip="第三人称下可移动鼠标环绕，滚动滚轮缩放"/>
             <ui:Button name="restart" text="重新开赛"/>
             <ui:Button name="to-lobby" text="返回大厅"/>
             <ui:Button name="end-room" text="结束小队房间并返回"/>

@@ -311,6 +311,7 @@
 .compact .sky .equipment-page .wear-rail .mount-slot Image { height:22px; }
 
 .sky .render-review-entry {
+    display:none;
     align-self:flex-start; margin:8px 0 0; padding:7px 14px;
     border-width:1px; border-color:#b6d2db; border-radius:5px;
     background-color:#eef8fc; color:#23536a; -unity-font-style:bold;

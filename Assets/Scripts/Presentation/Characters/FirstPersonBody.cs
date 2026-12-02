@@ -9,7 +9,10 @@ namespace AnimeCS.Play
     {
         private readonly FirstPersonVisibility _view = new();
 
-        internal FirstPersonBody(GameObject root, OutfitDefinition outfit, List<Renderer> localWearables)
+        internal readonly List<(Renderer source, Mesh mesh, int[] slots)> Arms = new();
+
+        internal FirstPersonBody(GameObject root, OutfitDefinition outfit, List<Renderer> localWearables,
+            List<Renderer> gloves = null)
         {
             var regions = outfit ? outfit.Regions(false) : null;
             var preparedParts = new Dictionary<Renderer, Mesh>();
@@ -18,7 +21,27 @@ namespace AnimeCS.Play
                     if (part.renderer && part.mesh) preparedParts.TryAdd(part.renderer, part.mesh);
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
+                if (gloves != null && gloves.Contains(renderer))
+                {
+                    var glove = renderer as SkinnedMeshRenderer;
+                    Arms.Add((renderer, glove ? glove.sharedMesh : null, null));
+                    _view.Conceal(renderer);
+                    continue;
+                }
                 if (localWearables.Contains(renderer)) continue;
+                if (renderer is SkinnedMeshRenderer skinned && outfit && outfit.LocalMeshes != null)
+                {
+                    bool bound = false;
+                    foreach (var part in outfit.LocalMeshes)
+                    {
+                        if (part.source != skinned.sharedMesh) continue;
+                        _view.Split(skinned, part.lowerBody, part.lowerBodySlots, null, null);
+                        if (part.arms) Arms.Add((skinned, part.arms, part.armSlots));
+                        bound = true;
+                        break;
+                    }
+                    if (bound) continue;
+                }
                 byte[] mask = null;
                 if (renderer is SkinnedMeshRenderer skin && regions != null)
                 {

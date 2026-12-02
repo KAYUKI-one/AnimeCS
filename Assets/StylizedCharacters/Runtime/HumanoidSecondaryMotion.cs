@@ -32,6 +32,10 @@ namespace StylizedCharacters
         private bool _preservePose;
         private Vector3 _previousPosition;
         private Quaternion _previousRotation;
+        private Transform _viewCamera;
+        private Renderer[] _viewRenderers;
+        private float _invisibleSeconds;
+        private bool _resting;
         public int JointCount => _joints.Count;
 
         /// <summary>Presentation-only components suitable for an isolated imported visual.</summary>
@@ -103,9 +107,8 @@ namespace StylizedCharacters
             AddCapsule(HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, .38f, upper, BodyClearance * .50f, name: "LeftDeltoid");
             AddCapsule(HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, .38f, upper, BodyClearance * .50f, name: "RightDeltoid");
             int thighStart = lower.Count;
-            // Fuller thigh capsules with slight forward coverage so skirts glide cleanly over high-kicking thighs during running!
-            AddCapsule(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, .245f, lower, BodyClearance * 1.20f, forwardOffset: .04f);
-            AddCapsule(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, .245f, lower, BodyClearance * 1.20f, forwardOffset: .04f);
+            AddCapsule(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, .185f, lower, .015f, forwardOffset: .04f);
+            AddCapsule(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, .185f, lower, .015f, forwardOffset: .04f);
             for (int i = thighStart; i < lower.Count; i++) upper.Add(lower[i]);
             AddCapsule(HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, .155f, lower, BodyClearance * .60f);
             AddCapsule(HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, .155f, lower, BodyClearance * .60f);
@@ -125,8 +128,9 @@ namespace StylizedCharacters
                 var right = hips.InverseTransformPoint(rightHip.position);
                 var offset = hips.InverseTransformVector(-transform.forward *
                     (Vector3.Distance(leftHip.position, rightHip.position) * .15f));
-                AddCapsule("Pelvis", hips, left + offset, right + offset, .45f, lower, BodyClearance * 1.1f);
+                AddCapsule("Pelvis", hips, left + offset, right + offset, .38f, lower, .014f);
             }
+            var skirtColliders = lower.GetRange(thighStart, lower.Count - thighStart).ToArray();
             var upperColliders = upper.ToArray();
             var lowerColliders = lower.ToArray();
             var torsoAndLegs = new List<SpringCapsuleCollider>(upper);
@@ -199,6 +203,7 @@ namespace StylizedCharacters
                 bool hair = node.name.StartsWith("SpringHair_", StringComparison.Ordinal) || BelongsTo(node, hairRoots) || automaticHair.Contains(node);
                 if (!hair && !node.name.StartsWith("SpringCloth_", StringComparison.Ordinal) &&
                     !BelongsTo(node, clothRoots) && !automaticCloth.Contains(node)) continue;
+                if (node.name.IndexOf("Skirt", StringComparison.OrdinalIgnoreCase) >= 0) hair = false;
                 var settings = SettingsFor(node, hair);
                 var spring = node.GetComponent<SpringBone>();
                 if (!spring) spring = node.gameObject.AddComponent<SpringBone>();
@@ -218,21 +223,13 @@ namespace StylizedCharacters
                     LocalTip = node.InverseTransformPoint(spring.ComputeChildPosition()),
                     Settings = settings,
                     IsHair = hair,
-                    Root = _joints.Count,
-                    Contacts = new SecondaryMotionSolver.Contact[spring.capsuleColliders.Length + spring.sphereColliders.Length]
+                    Root = _joints.Count
                 };
                 if (node.parent && indices.TryGetValue(node.parent, out int parentIndex))
                 {
                     joint.Parent = parentIndex;
                     joint.Root = _joints[parentIndex].Root;
                     joint.DepthFromRoot = _joints[parentIndex].DepthFromRoot + 1;
-                }
-                for (int i = 0; i < spring.capsuleColliders.Length; i++)
-                    joint.Contacts[i] = capsuleContacts[spring.capsuleColliders[i]];
-                if (hair)
-                {
-                    for (int i = 0; i < sphereContacts.Length; i++)
-                        joint.Contacts[spring.capsuleColliders.Length + i] = sphereContacts[i];
                 }
                 indices.Add(node, _joints.Count);
                 _joints.Add(joint);
@@ -245,7 +242,21 @@ namespace StylizedCharacters
             manager.enableLengthLimits = manager.enableAngleLimits = false;
             MeasureChainReach();
             ConfigureHairZonesAndGradient(head, chestBone, hips, torsoBackPlane, planes);
-            BindGarmentNeighbors(hips);
+            foreach (var joint in _joints)
+            {
+                var spring = joint.Spring;
+                if (joint.IsSkirt)
+                {
+                    spring.capsuleColliders = skirtColliders;
+                    spring.sphereColliders = Array.Empty<SpringSphereCollider>();
+                }
+                joint.Contacts = new SecondaryMotionSolver.Contact[spring.capsuleColliders.Length + spring.sphereColliders.Length];
+                for (int i = 0; i < spring.capsuleColliders.Length; i++)
+                    joint.Contacts[i] = capsuleContacts[spring.capsuleColliders[i]];
+                if (spring.sphereColliders.Length > 0)
+                    Array.Copy(sphereContacts, 0, joint.Contacts, spring.capsuleColliders.Length, sphereContacts.Length);
+            }
+            BindGarmentNeighbors();
             BindHairNeighbors(head);
             _solver = new SecondaryMotionSolver(_joints, contacts, planes, _radials, _skirtLift);
         }
@@ -266,7 +277,8 @@ namespace StylizedCharacters
             var rightLowerLeg = _animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
             var leftFoot = _animator.GetBoneTransform(HumanBodyBones.LeftFoot);
             var rightFoot = _animator.GetBoneTransform(HumanBodyBones.RightFoot);
-            float lowerLegHeightLimit = hips != null ? hips.position.y * 0.56f : 0.45f;
+            float rootY = transform.position.y;
+            float lowerLegHeightLimit = rootY + (hips ? (hips.position.y - rootY) * .56f : .45f);
 
             var hasSpringChild = new bool[_joints.Count];
             for (int i = 0; i < _joints.Count; i++)
@@ -413,7 +425,9 @@ namespace StylizedCharacters
                                       (leftFoot && rootTransform.IsChildOf(leftFoot)) ||
                                       (rightFoot && rootTransform.IsChildOf(rightFoot)) ||
                                       joint.DisplayedTip.y < lowerLegHeightLimit;
-                    if (onLowerLeg)
+                    bool namedSkirt = joint.Spring.name.IndexOf("Skirt", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rootTransform.name.IndexOf("Skirt", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (onLowerLeg && !namedSkirt)
                     {
                         s.swingDegrees = Mathf.Min(s.swingDegrees * 0.22f, 4.5f);
                         s.stiffness *= 2.10f;
@@ -421,7 +435,7 @@ namespace StylizedCharacters
                         s.inertia *= 0.22f;
                         s.angularSpeed *= 0.52f;
                     }
-                    else if (isSleeve)
+                    else if (isSleeve && !namedSkirt)
                     {
                         // Long drooping anime sleeves: calm heavily-damped drape so they never snap sideways into skirts or jitter!
                         s.swingDegrees = Mathf.Min(s.swingDegrees, 7.5f);
@@ -433,9 +447,9 @@ namespace StylizedCharacters
                     {
                         // Mark hip/waist-level skirt chains so the solver grants extra collider push-out headroom over moving thighs!
                         var restTip = joint.DisplayedTip;
-                        if (hips != null && restTip.y <= hips.position.y + 0.08f && restTip.y >= lowerLegHeightLimit)
+                        joint.IsSkirt = namedSkirt || (hips && restTip.y <= hips.position.y + .08f && restTip.y >= lowerLegHeightLimit);
+                        if (hips && joint.IsSkirt)
                         {
-                            joint.IsSkirt = true;
                             var localUp = hips.InverseTransformDirection(transform.up).normalized;
                             var localRadial = hips.InverseTransformPoint(restTip);
                             localRadial -= localUp * Vector3.Dot(localRadial, localUp);
@@ -449,11 +463,12 @@ namespace StylizedCharacters
 
                             var horizWorldDir = Vector3.ProjectOnPlane(restTip - hips.position, transform.up).normalized;
                             float fwdDot = Vector3.Dot(horizWorldDir, transform.forward);
-                            joint.FrontSectorWeight = Mathf.Clamp01((fwdDot + 0.25f) / 0.95f);
+                            // Only gently lift the narrow front thigh panel; never flare side skirt panels horizontally.
+                            joint.FrontSectorWeight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.68f, .96f, fwdDot));
                             float sideDot = Vector3.Dot(horizWorldDir, transform.right);
                             joint.LiftLegSide = sideDot < -0.22f ? (sbyte)1 : sideDot > 0.22f ? (sbyte)-1 : (sbyte)0;
                         }
-                        if (torsoBackPlane != null && chestBone != null)
+                        if (!joint.IsSkirt && torsoBackPlane != null && chestBone != null)
                         {
                             // Back capes / veils / ribbons hanging behind the torso also respect the back plane
                             float behindChest = Vector3.Dot(restTip - chestBone.position, -transform.forward);
@@ -560,48 +575,63 @@ namespace StylizedCharacters
             return settings;
         }
 
-        private void BindGarmentNeighbors(Transform hips)
+        private void BindGarmentNeighbors()
         {
-            // Link nearby parallel cloth segments at matching chain depth across ALL garment sheets
-            // (skirts rooted on Hips OR Spine, long sleeves rooted on UpperArms, veils rooted on Head!)
-            // so adjacent panels move as one cohesive fabric sheet instead of crossing through each other!
-            foreach (var joint in _joints)
+            const float radius = .15f;
+            var cells = new Dictionary<(Transform family, int depth, Vector3Int cell), List<int>>();
+            var anchors = new Transform[_joints.Count];
+            var tips = new Vector3[_joints.Count];
+            var directions = new Vector3[_joints.Count];
+            var lengths = new float[_joints.Count];
+            for (int i = 0; i < _joints.Count; i++)
             {
+                var joint = _joints[i];
                 if (joint.IsHair) continue;
                 var root = _joints[joint.Root].Spring.transform;
                 var anchor = root.parent;
                 if (!anchor || !root.name.StartsWith("SpringCloth_", StringComparison.Ordinal)) continue;
-                var direction = joint.DisplayedTip - joint.Spring.transform.position;
-                float len = direction.magnitude;
-                if (len < 0.008f) continue;
-                var dirNorm = direction / len;
+                var tip = joint.DisplayedTip;
+                var direction = tip - joint.Spring.transform.position;
+                float length = direction.magnitude;
+                if (length < .008f) continue;
+                anchors[i] = anchor;
+                tips[i] = tip;
+                lengths[i] = length;
+                directions[i] = direction / length;
+                var key = (anchor.parent ? anchor.parent : anchor, joint.DepthFromRoot, Vector3Int.FloorToInt(tip / radius));
+                if (!cells.TryGetValue(key, out var entries)) cells.Add(key, entries = new List<int>());
+                entries.Add(i);
+            }
 
-                float nearest = .15f;
-                SecondaryMotionSolver.Joint neighbor = null;
-                foreach (var candidate in _joints)
+            for (int i = 0; i < _joints.Count; i++)
+            {
+                var anchor = anchors[i];
+                if (!anchor) continue;
+                var joint = _joints[i];
+                var family = anchor.parent ? anchor.parent : anchor;
+                var cell = Vector3Int.FloorToInt(tips[i] / radius);
+                float nearestSq = radius * radius;
+                int nearest = -1;
+                for (int x = -1; x <= 1; x++)
+                for (int y = -1; y <= 1; y++)
+                for (int z = -1; z <= 1; z++)
                 {
-                    if (candidate.IsHair || candidate.Root == joint.Root || candidate.DepthFromRoot != joint.DepthFromRoot)
-                        continue;
-                    var otherRoot = _joints[candidate.Root].Spring.transform;
-                    if (!otherRoot.name.StartsWith("SpringCloth_", StringComparison.Ordinal)) continue;
-                    // Pair chains belonging to the same garment family (same parent anchor OR same garment subtree grandparent)
-                    bool sameAnchor = otherRoot.parent == anchor ||
-                                      (anchor.parent != null && otherRoot.parent != null && otherRoot.parent.parent == anchor.parent);
-                    if (!sameAnchor) continue;
-                    var otherDirection = candidate.DisplayedTip - candidate.Spring.transform.position;
-                    float otherLen = otherDirection.magnitude;
-                    if (otherLen < 0.008f || Vector3.Dot(dirNorm, otherDirection / otherLen) < .82f ||
-                        Mathf.Abs(len - otherLen) > len * .38f) continue;
-                    float spacing = Vector3.Distance(joint.DisplayedTip, candidate.DisplayedTip);
-                    if (spacing < 0.005f || spacing >= nearest) continue;
-                    nearest = spacing;
-                    neighbor = candidate;
+                    var key = (family, joint.DepthFromRoot, cell + new Vector3Int(x, y, z));
+                    if (!cells.TryGetValue(key, out var candidates)) continue;
+                    foreach (int other in candidates)
+                    {
+                        if (_joints[other].Root == joint.Root ||
+                            (anchor != anchors[other] && anchor.parent != anchors[other].parent) ||
+                            Mathf.Abs(lengths[i] - lengths[other]) > lengths[i] * .38f ||
+                            Vector3.Dot(directions[i], directions[other]) < .82f) continue;
+                        float spacingSq = (tips[i] - tips[other]).sqrMagnitude;
+                        if (spacingSq < .005f * .005f || spacingSq >= nearestSq) continue;
+                        nearestSq = spacingSq;
+                        nearest = other;
+                    }
                 }
-                if (neighbor != null)
-                {
-                    var space = hips != null && anchor == hips ? hips : anchor;
-                    joint.Neighbors.Add((neighbor, space.InverseTransformVector(joint.DisplayedTip - neighbor.DisplayedTip)));
-                }
+                if (nearest >= 0)
+                    joint.Neighbors.Add((_joints[nearest], anchor.InverseTransformVector(tips[i] - tips[nearest])));
             }
         }
 
@@ -681,7 +711,31 @@ namespace StylizedCharacters
             _reset = true;
         }
 
-        private void OnEnable() => ResetMotion();
+        // Standalone rigs and the review stage keep full precision. Only match presenters opt in.
+        public void SetViewCamera(Transform viewCamera)
+        {
+            _viewCamera = viewCamera;
+            _viewRenderers = GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        }
+
+        private int MotionLod(float elapsed)
+        {
+            if (!_viewCamera) return 0;
+            bool visible = false;
+            foreach (var skin in _viewRenderers)
+                if (skin && skin.isVisible) { visible = true; break; }
+            _invisibleSeconds = visible ? 0f : _invisibleSeconds + elapsed;
+            float distanceSq = (_viewCamera.position - transform.position).sqrMagnitude;
+            if (distanceSq > 24f * 24f || _invisibleSeconds > .75f) return 2;
+            return distanceSq >= 12f * 12f ? 1 : 0;
+        }
+
+        private void OnEnable()
+        {
+            _invisibleSeconds = 0f;
+            _resting = false;
+            ResetMotion();
+        }
 
         private void OnDisable()
         {
@@ -697,8 +751,10 @@ namespace StylizedCharacters
             float elapsed = Time.deltaTime;
             bool discontinuity = elapsed > .12f || (position - _previousPosition).sqrMagnitude > 1f ||
                 Quaternion.Angle(rotation, _previousRotation) > 95f;
-            bool resetting = _reset || discontinuity;
-            bool preservePose = _preservePose && !discontinuity;
+            int lod = MotionLod(elapsed);
+            bool resume = _resting && lod < 2;
+            bool resetting = _reset || discontinuity || resume;
+            bool preservePose = (_preservePose || (resume && !_reset)) && !discontinuity;
             if (resetting)
             {
                 _solver.Reset(preservePose);
@@ -706,8 +762,18 @@ namespace StylizedCharacters
                 _preservePose = false;
             }
             else if (elapsed > 0 && (!_animator.runtimeAnimatorController || _animator.speed > 0))
-                _solver.Advance(elapsed, profile ? profile.Step : 1f / 120f, profile ? profile.Iterations : 4,
-                    profile ? profile.FadeIn : .12f, profile ? profile.Gravity : gravity);
+            {
+                if (lod == 2) _solver.Relax(elapsed);
+                else
+                {
+                    float step = profile ? profile.Step : 1f / 120f;
+                    int iterations = profile ? profile.Iterations : 4;
+                    _solver.Advance(elapsed, lod == 1 ? step * 2f : step,
+                        lod == 1 ? Mathf.Max(1, iterations / 2) : iterations,
+                        profile ? profile.FadeIn : .12f, profile ? profile.Gravity : gravity);
+                }
+            }
+            _resting = lod == 2;
 #if UNITY_EDITOR
             SampleDebug(resetting && !preservePose);
 #endif

@@ -57,10 +57,19 @@ namespace AnimeCS.Match
             packet[at++] = (byte)clue.Kind;
             packet[at++] = (byte)clue.WeaponClass;
             packet[at++] = (byte)clue.Melee;
-            packet[at++] = (byte)((clue.Own ? 1 : 0) | (clue.Suppressed ? 2 : 0) | ((clue.Bearing & 7) << 2));
+            packet[at++] = (byte)((clue.Own ? 1 : 0) | (clue.Suppressed ? 2 : 0) | ((clue.Bearing & 7) << 2) | (((int)clue.Surface & 7) << 5));
             I32(packet, at, clue.Tick);
             at += 4;
-            WriteId(packet, ref at, clue.ItemId);
+            // Steps have no item ID. Carry the audible gain in the same length-prefixed
+            // payload, as two ASCII-range bytes so existing readers can still consume it.
+            if (clue.Kind == SoundKind.Step && clue.StepGain is float gain)
+            {
+                int level = Mathf.RoundToInt(Mathf.Clamp01(gain) * 16383f);
+                packet[at++] = 2;
+                packet[at++] = (byte)(level & 127);
+                packet[at++] = (byte)(level >> 7);
+            }
+            else WriteId(packet, ref at, clue.ItemId);
             return at;
         }
 
@@ -85,11 +94,17 @@ namespace AnimeCS.Match
                 packet[at+1] > (byte)Content.WeaponClass.Knife || packet[at+2] > (byte)MeleeAction.Rear) return false;
             int flags = packet[at+3];
             var clue = new SoundClue { Kind=(SoundKind)packet[at], WeaponClass=(Content.WeaponClass)packet[at+1],
-                Melee=(MeleeAction)packet[at+2], Own=(flags&1)!=0, Suppressed=(flags&2)!=0, Bearing=(flags>>2)&7,
+                Melee=(MeleeAction)packet[at+2], Own=(flags&1)!=0, Suppressed=(flags&2)!=0, Bearing=(flags>>2)&7, Surface=(FootstepSurface)(flags>>5),
                 Tick=I32(packet,at+4) };
             clue.Expires = clue.Tick + 3*MatchRules.TickRate;
             at += 8;
-            if (!ReadId(packet, size, ref at, previous.Heard?.ItemId, out clue.ItemId) || at != size) return false;
+            if (clue.Kind == SoundKind.Step && at + 3 == size && packet[at] == 2)
+            {
+                int low = packet[at + 1], high = packet[at + 2];
+                if ((low | high) > 127) return false;
+                clue.StepGain = (low | (high << 7)) / 16383f;
+            }
+            else if (!ReadId(packet, size, ref at, previous.Heard?.ItemId, out clue.ItemId) || at != size) return false;
             view.Heard = clue;
             return true;
         }

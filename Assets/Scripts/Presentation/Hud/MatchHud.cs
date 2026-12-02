@@ -29,6 +29,8 @@ namespace AnimeCS.Play
         private bool _canManageRoom;
         private int _lastElimination, _lastWatched;
         private RoundPhase _lastPhase;
+        private (bool practice, int kills, int headshots) _lastPracticePhase;
+        private (bool practice, bool active, int health, bool showAmmo, int magazine, int reserve) _lastPracticeHealthAndAmmo;
         private readonly Button _restart, _endRoom;
         private AnimeCS.Profile.WardrobeLoadout _loadout;
         private readonly Button _targetMotion;
@@ -39,6 +41,7 @@ namespace AnimeCS.Play
 
         internal event Action<BuySlot, string, bool> OrderRequested;
         internal event Action ResumeRequested, RestartRequested, LobbyRequested, EndRoomRequested, TargetMotionRequested;
+        internal event Action PerspectiveRequested;
 
         public MatchHud(VisualElement host, MatchPresentation style, ContentCatalog catalog, MatchRules rules, int teamSize)
         {
@@ -59,6 +62,7 @@ namespace AnimeCS.Play
             _restart=_root.Q<Button>("restart"); _restart.clicked+=()=>RestartRequested?.Invoke();
             _endRoom=_root.Q<Button>("end-room"); _endRoom.clicked+=()=>EndRoomRequested?.Invoke();
             _root.Q<Button>("resume").clicked+=()=>ResumeRequested?.Invoke();
+            _root.Q<Button>("toggle-perspective").clicked+=()=>PerspectiveRequested?.Invoke();
             _root.Q<Button>("to-lobby").clicked+=()=>LobbyRequested?.Invoke();
             _root.Q("map-art").style.backgroundImage=catalog.Map.Radar;
             _radar.RegisterCallback<GeometryChangedEvent>(e => { if (Mathf.Abs(e.newRect.width-e.newRect.height)>.5f) _radar.style.height=e.newRect.width; });
@@ -81,6 +85,8 @@ namespace AnimeCS.Play
         public void StartMatch(IMatchWorldView world, AnimeCS.Profile.WardrobeLoadout loadout, bool practice, bool canRestart, bool canManageRoom=false)
         {
             _round=-1; _lastTick=-1; _open=false; _loadout=loadout;
+            _lastPracticePhase=default;
+            _lastPracticeHealthAndAmmo=default;
             _world=world; _practice=practice; _canRestart=canRestart;
             _canManageRoom=canManageRoom;
             SetRoomAction(false,null);
@@ -88,6 +94,7 @@ namespace AnimeCS.Play
             Show(_root.Q("team"),!practice); Show(_root.Q("rivals"),!practice); Show(_root.Q(className:"score-line"),!practice);
             foreach(var site in _sites) Show(site,!practice);
             Show(_targetMotion,practice); _movingTargets=false; _targetMotion.text="靶位移动　关";
+            Show(_root.Q("toggle-perspective"), practice);
             _root.Q("map-art").style.backgroundImage=_catalog.Map.Radar;Place(_sites[0],_catalog.Map.SitePosition(Site.A));Place(_sites[1],_catalog.Map.SitePosition(Site.B));
             Array.Clear(_outfits,0,_outfits.Length);
             foreach(var portrait in _portraits) portrait.style.backgroundImage = StyleKeyword.None;
@@ -167,11 +174,12 @@ namespace AnimeCS.Play
                 _targetMotion.text = movingTargets ? "靶位移动　开" : "靶位移动　关";
             }
             var match=self.Match;
+            bool practice=match.Phase==RoundPhase.Practice;
+            if (practice) PresentPracticePhase(match.PracticeKills,match.PracticeHeadshots);
             bool menu=match.Paused || localMenu;
             int kills=_world.EliminationCount;
             if (_lastTick==match.Tick && _lastPhase==match.Phase && _paused==menu && _lastWatched==watched.Seat && _lastElimination==kills) return;
             _lastTick=match.Tick; _lastPhase=match.Phase; _paused=menu; _lastElimination=kills; _lastWatched=watched.Seat;
-            bool practice=match.Phase==RoundPhase.Practice;
             bool buy=match.Phase==RoundPhase.Buy, finished=match.Phase==RoundPhase.Finished;
             if (match.Round!=_round) { _round=match.Round; _open=false; BuildShop(self.Side); }
             if (!self.CanBuy) _open=false;
@@ -194,15 +202,25 @@ namespace AnimeCS.Play
             int seconds=Mathf.CeilToInt(match.RemainingTicks/(float)MatchRules.TickRate);
             _labels["clock"].text=practice?"练枪地图":$"{seconds/60:0}:{seconds%60:00}";
             _labels["our-score"].text=ourScore.ToString();_labels["their-score"].text=theirScore.ToString();
-            _labels["phase"].text=practice?$"击倒 {match.PracticeKills}    爆头 {match.PracticeHeadshots}":buy?"冻结时间":match.Phase==RoundPhase.Planted?"已安装 · "+match.PlantedSite:
-                match.Phase==RoundPhase.Settlement?(CharacterDefinition.FactionName(match.Winner)+"胜")+"  ·  "+ResultName(match.Reason):string.Empty;
+            if (!practice)
+            {
+                _lastPracticePhase=default;
+                _labels["phase"].text=buy?"冻结时间":match.Phase==RoundPhase.Planted?"已安装 · "+match.PlantedSite:
+                    match.Phase==RoundPhase.Settlement?(CharacterDefinition.FactionName(match.Winner)+"胜")+"  ·  "+ResultName(match.Reason):string.Empty;
+            }
             bool active=watched.Seat>=0;
             _labels["credits"].text=practice?"自由补给":"$ "+self.Credits;
-            _labels["hp"].text=active?watched.Health+"  HP":"公共观战";
+            bool showAmmo=active && watched.WeaponId!=null && watched.Held!=HeldSlot.Knife;
+            var healthAndAmmo=(practice,active,watched.Health,showAmmo,watched.Magazine,watched.Reserve);
+            if (!practice || _lastPracticeHealthAndAmmo!=healthAndAmmo)
+            {
+                _labels["hp"].text=active?watched.Health+"  HP":"公共观战";
+                _labels["ammo"].text=showAmmo?$"{watched.Magazine} / {watched.Reserve}":"";
+                _lastPracticeHealthAndAmmo=healthAndAmmo;
+            }
             _labels["armour"].text=(watched.Armor?"胸甲 ":"")+(watched.Helmet?"头盔 ":"")+(watched.HasKit?"拆除套件":"");
             _kills.Present(_world,match,watched.Seat,self.Seat,!_paused&&!finished&&!_open);
             _labels["objective"].text=watched.HasObjective?"5  目标包":"";
-            _labels["ammo"].text=active && watched.WeaponId!=null && watched.Held!=HeldSlot.Knife?$"{watched.Magazine} / {watched.Reserve}":"";
             _labels["held-name"].text=watched.Held==HeldSlot.Objective?"目标包":watched.Held==HeldSlot.Utility?_catalog.Find<UtilityDefinition>(watched.UtilityId)?.DisplayName:active?_catalog.Find<WeaponDefinition>(watched.WeaponId)?.DisplayName:"";
             Slot("primary","1",watched.PrimaryId,watched.WeaponId);
             Slot("sidearm","2",watched.SidearmId,watched.WeaponId);
@@ -233,6 +251,13 @@ namespace AnimeCS.Play
             Show(_me,active); if(active) { Place(_me,watched.Position); _me.style.rotate=new Rotate(new Angle(watched.Yaw+_catalog.Map.RadarYaw)); }
             bool contact=active&&!watched.Blinded&&watched.VisibleEnemy.HasValue;
             Show(_enemy,contact); if(contact) Place(_enemy,watched.VisibleEnemy.Value.Position);
+        }
+        private void PresentPracticePhase(int kills,int headshots)
+        {
+            var phase=(true,kills,headshots);
+            if (_lastPracticePhase==phase) return;
+            _labels["phase"].text=$"击倒 {kills}    爆头 {headshots}    V 切换视角";
+            _lastPracticePhase=phase;
         }
         private void Slot(string label,string key,string item,string equipped)
         {

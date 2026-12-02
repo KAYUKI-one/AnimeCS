@@ -136,7 +136,7 @@ Material:
     - _Glossiness: 0
     - _GlossyReflections: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.38
+    - _IndirDiffIntensity: 0.46
     - _IndirDiffUpDirSH: 0.2
     - _IndirSpecCubeWeight: 0.5
     - _IndirSpecIntensity: 0.055
@@ -160,7 +160,7 @@ Material:
     - _ShadowOffset: 0.41
     - _ShadowSmoothNdotL: 0.1
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.74
+    - _ShadowStrength: 0.59
     - _Smoothness: 0.1
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1

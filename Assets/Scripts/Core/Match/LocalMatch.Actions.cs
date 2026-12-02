@@ -217,7 +217,9 @@ namespace AnimeCS.Match
                 int moved = Mathf.Min(gun.Definition.Magazine - gun.Magazine, gun.Reserve);
                 gun.Magazine += moved; gun.Reserve -= moved; s.ReloadAt = 0;
             }
-            if (input.Reload && s.ReloadAt == 0 && gun.Reserve > 0 && gun.Magazine < gun.Definition.Magazine)
+            bool emptyReload = gun.Magazine == 0 && _tick >= s.ActionReadyTick &&
+                (_tick >= gun.NextFireTick || input.Fire && primaryPressed);
+            if ((input.Reload || emptyReload) && s.ReloadAt == 0 && gun.Reserve > 0 && gun.Magazine < gun.Definition.Magazine)
             {
                 s.Scope = default;
                 s.ReloadStart = _tick; s.InspectTick = -100000;

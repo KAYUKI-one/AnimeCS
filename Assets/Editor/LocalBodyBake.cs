@@ -89,6 +89,57 @@ namespace AnimeCS.Editor
             AssetDatabase.SaveAssets();
         }
 
+        [MenuItem("AnimeCS/美术/烘焙对局第一人称双臂与下身")]
+        internal static void BakeMatchMeshes()
+        {
+            foreach (var outfit in ContentLibrary.Catalog.SeatOutfits.Where(o => o && !o.Archived && o.Character).Distinct())
+            {
+                var model = outfit.Character.Model;
+                var animator = model.GetComponentInChildren<Animator>(true);
+                var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                var regions = outfit.Regions(false);
+                var directory = Path.GetDirectoryName(AssetDatabase.GetAssetPath(model)).Replace('\\','/');
+                var record = new SerializedObject(outfit);
+                var parts = record.FindProperty("_firstPersonMeshes");
+                parts.arraySize = skins.Length;
+                for (int i = 0; i < skins.Length; i++)
+                {
+                    var skin = skins[i];
+                    var region = regions?.FirstOrDefault(r => r.source == skin.sharedMesh && r.partitioned);
+                    var source = region?.partitioned ?? skin.sharedMesh;
+                    var materials = region?.materials ?? skin.sharedMaterials;
+                    StylizedCharacters.Editor.FirstPersonMeshBake.BakeParts(animator, skin, source, materials,
+                        out var arms, out var armSlots, out var lower, out var lowerSlots);
+                    string prefix = directory + "/" + skin.name;
+                    var part = parts.GetArrayElementAtIndex(i);
+                    part.FindPropertyRelative("source").objectReferenceValue = source;
+                    part.FindPropertyRelative("arms").objectReferenceValue = SaveMesh(arms, prefix + "Arms.asset");
+                    part.FindPropertyRelative("lowerBody").objectReferenceValue = SaveMesh(lower, prefix + "Lower.asset");
+                    BindSlots(part.FindPropertyRelative("armSlots"), armSlots);
+                    BindSlots(part.FindPropertyRelative("lowerBodySlots"), lowerSlots);
+                }
+                record.ApplyModifiedPropertiesWithoutUndo();
+                AssetDatabase.SaveAssetIfDirty(outfit);
+            }
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+
+        private static Mesh SaveMesh(Mesh mesh, string path)
+        {
+            if (!mesh) return null;
+            if (AssetDatabase.AssetPathExists(path) && !AssetDatabase.DeleteAsset(path))
+                throw new IOException("Could not replace baked mesh at " + path);
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        private static void BindSlots(SerializedProperty property, int[] slots)
+        {
+            property.arraySize = slots.Length;
+            for (int i = 0; i < slots.Length; i++) property.GetArrayElementAtIndex(i).intValue = slots[i];
+        }
+
         private static void BindPerspective(OutfitDefinition outfit)
         {
             var model = outfit.Character.Model;

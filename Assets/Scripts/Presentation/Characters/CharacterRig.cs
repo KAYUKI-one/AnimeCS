@@ -18,11 +18,16 @@ namespace AnimeCS.Play
         private readonly Transform[] _feet = new Transform[4];
         private readonly Vector3[] _soleLocal = new Vector3[4];
         private readonly GroundedFeet _groundedFeet;
+        private readonly CharacterFaceLighting _faceLighting;
         private readonly Vector3 _faceLocal;
         internal Vector3 FaceCenter => Head.TransformPoint(_faceLocal);
         private readonly Transform[] _lookBones=new Transform[4];
         private readonly Quaternion[] _lookRest=new Quaternion[4];
+        private readonly Vector2[] _lookWeights = new Vector2[4];
+        private int _lookCount;
         private bool _lookApplied;
+        private readonly Transform _hips;
+        private readonly Quaternion _restHipsInAnimator;
         public Transform Chest { get; }
         internal WeaponGripRig Grip { get; }
         internal HumanoidSecondaryMotion SecondaryMotion { get; }
@@ -32,6 +37,9 @@ namespace AnimeCS.Play
         private readonly HumanoidLocomotion _animation;
         private readonly UprightStance _stance;
         private LocomotionPose _locomotion;
+        private readonly float _motionStyle;
+        private bool _styleChecked, _hasStyle;
+        private static readonly int StyleParam = Animator.StringToHash("Style");
         internal float BodyYaw => _locomotion.BodyYaw;
         internal float WaistYaw => _locomotion.Twist;
         public CharacterRig(GameObject body, CharacterDefinition definition, RuntimeAnimatorController stanceController=null,
@@ -73,6 +81,7 @@ namespace AnimeCS.Play
                 animator.cullingMode = alwaysAnimate ? AnimatorCullingMode.AlwaysAnimate : AnimatorCullingMode.CullUpdateTransforms;
                 if (!WeaponSocket) Grip = new WeaponGripRig(animator);
             }
+            _motionStyle = definition && definition.Id?.IndexOf("rover", System.StringComparison.OrdinalIgnoreCase) >= 0 ? 1f : 0f;
             _bones.TryGetValue("Head",out var head); Head = head;
             _bones.TryGetValue("UpperChest",out var chest); Chest = chest;
             if(animator && animator.avatar && animator.avatar.isValid && animator.isHuman)
@@ -89,6 +98,12 @@ namespace AnimeCS.Play
                         if (region.source == sourceSkin.sharedMesh) { calibrated = region.soleAnchors; break; }
                 var skinBones = sourceSkin ? sourceSkin.bones : System.Array.Empty<Transform>();
                 var bindPoses = sourceSkin && sourceSkin.sharedMesh ? sourceSkin.sharedMesh.bindposes : System.Array.Empty<Matrix4x4>();
+                _hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                int hipIndex = System.Array.IndexOf(skinBones, _hips);
+                if (_hips)
+                    _restHipsInAnimator = hipIndex >= 0 && hipIndex < bindPoses.Length
+                        ? (animator.transform.worldToLocalMatrix * sourceSkin.transform.localToWorldMatrix * bindPoses[hipIndex].inverse).rotation
+                        : Quaternion.Inverse(animator.transform.rotation) * _hips.rotation;
                 GroundedFeet.Foot leftFoot = null, rightFoot = null;
                 for (int i=0;i<_feet.Length;i++)
                     if (_feet[i])
@@ -114,9 +129,19 @@ namespace AnimeCS.Play
                         }
                     }
                 _groundedFeet = new GroundedFeet(leftFoot, rightFoot);
-                Chest=animator.GetBoneTransform(HumanBodyBones.UpperChest) ?? animator.GetBoneTransform(HumanBodyBones.Chest);
-                _lookBones[0]=animator.GetBoneTransform(HumanBodyBones.Spine);_lookBones[1]=Chest;
-                _lookBones[2]=animator.GetBoneTransform(HumanBodyBones.Neck);_lookBones[3]=Head;
+                var spine = animator.GetBoneTransform(HumanBodyBones.Spine);
+                var neck = animator.GetBoneTransform(HumanBodyBones.Neck);
+                Chest = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                if (!Chest) Chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+                if (!Chest) Chest = PhysicalChest(animator, spine, neck ? neck : Head);
+                AddLookBone(spine, .30f, .12f);
+                AddLookBone(Chest, .45f, .24f);
+                AddLookBone(neck, .12f, .23f);
+                AddLookBone(Head, .13f, .36f);
+                var total = Vector2.zero;
+                for (int i = 0; i < _lookCount; i++) total += _lookWeights[i];
+                for (int i = 0; i < _lookCount; i++)
+                    _lookWeights[i] = new Vector2(_lookWeights[i].x / total.x, .95f * _lookWeights[i].y / total.y);
             }
             if(Head)
             {
@@ -131,7 +156,7 @@ namespace AnimeCS.Play
                 }
                 HeadMount=new GameObject("Head fittings").transform;HeadMount.SetParent(Head,false);
                 HeadMount.rotation=body.transform.parent ? body.transform.parent.rotation : Quaternion.identity;
-                CharacterFaceLighting.Bind(body, HeadMount, definition);
+                _faceLighting = CharacterFaceLighting.Bind(body, HeadMount, definition);
             }
             var controller=stanceController ? stanceController : definition ? definition.Controller : null;
             if (controller && animator) animator.runtimeAnimatorController=controller;
@@ -140,6 +165,25 @@ namespace AnimeCS.Play
                 WeaponSocket = animator.GetBoneTransform(HumanBodyBones.RightHand);
                 AimFromHand = WeaponSocket != null;
             }
+        }
+
+        private static Transform PhysicalChest(Animator animator, Transform spine, Transform neck)
+        {
+            if (!spine || !neck || !neck.IsChildOf(spine)) return null;
+            var left = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            var right = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            for (var bone = neck.parent; bone && bone != spine; bone = bone.parent)
+                if (bone.name.Equals("Chest", System.StringComparison.OrdinalIgnoreCase) &&
+                    left && left.IsChildOf(bone) && right && right.IsChildOf(bone)) return bone;
+            return null;
+        }
+
+        private void AddLookBone(Transform bone, float yaw, float pitch)
+        {
+            if (!bone) return;
+            for (int i = 0; i < _lookCount; i++) if (_lookBones[i] == bone) return;
+            _lookBones[_lookCount] = bone;
+            _lookWeights[_lookCount++] = new Vector2(yaw, pitch);
         }
 
         internal void FitGround(IFootSurface surface, float floorHeight, bool grounded) =>
@@ -193,7 +237,7 @@ namespace AnimeCS.Play
         {
             if (_hitApplied && Chest) Chest.localRotation = _beforeHit;
             _hitApplied = false;
-            if (_lookApplied) for (int i=0;i<_lookBones.Length;i++) if(_lookBones[i]) _lookBones[i].localRotation=_lookRest[i];
+            if (_lookApplied) for (int i=0;i<_lookCount;i++) _lookBones[i].localRotation=_lookRest[i];
             _lookApplied=false;
         }
 
@@ -201,14 +245,22 @@ namespace AnimeCS.Play
         {
             if (_lookApplied || !Head) return;
             yaw=Mathf.Clamp(yaw,-58,58);pitch=Mathf.Clamp(pitch,-82,82);
-            for (int i=0;i<_lookBones.Length;i++)
+            // Undo the animated pelvic rotation in the character frame before distributing the aim.
+            // The authored hold supplies the upper-body pose while the hips keep their gait.
+            var stabilize = Quaternion.identity;
+            if (_hips)
             {
-                var bone=_lookBones[i];if(!bone)continue;
+                var neutral = _animator.transform.rotation * _restHipsInAnimator;
+                stabilize = Quaternion.Slerp(Quaternion.identity, neutral * Quaternion.Inverse(_hips.rotation), .85f);
+            }
+            var right = Quaternion.AngleAxis(yaw, basis.up) * basis.right;
+            for (int i=0;i<_lookCount;i++)
+            {
+                var bone=_lookBones[i];
                 _lookRest[i]=bone.localRotation;
-                float wy=i==0?.17f:i==1?.33f:i==2?.18f:.32f;
-                float wp=i==0?.12f:i==1?.24f:i==2?.23f:.36f;
-                var right=Quaternion.AngleAxis(yaw,basis.up)*basis.right;
-                bone.rotation=Quaternion.AngleAxis(-pitch*wp,right)*Quaternion.AngleAxis(yaw*wy,basis.up)*bone.rotation;
+                if (i == 0) bone.rotation = stabilize * bone.rotation;
+                var weight = _lookWeights[i];
+                bone.rotation=Quaternion.AngleAxis(-pitch*weight.y,right)*Quaternion.AngleAxis(yaw*weight.x,basis.up)*bone.rotation;
             }
             _lookApplied=true;
         }
@@ -222,13 +274,28 @@ namespace AnimeCS.Play
             _hitApplied = true;
         }
 
-        public void Animate(in SeatView view, float runSpeed, float alpha = 0)
+        public void Animate(in SeatView view, float runSpeed, float alpha = 0) =>
+            Animate(view, runSpeed, alpha, null);
+
+        internal void Animate(in SeatView view, float runSpeed, float alpha, float? eyeYaw)
         {
-            _locomotion.Sample(view, runSpeed, alpha);
+            if (!_styleChecked && _animator && _animator.isActiveAndEnabled && _animator.runtimeAnimatorController)
+            {
+                _styleChecked = true;
+                foreach (var p in _animator.parameters)
+                    if (p.nameHash == StyleParam && p.type == AnimatorControllerParameterType.Float) { _hasStyle = true; break; }
+            }
+            if (_hasStyle && _animator && _animator.isActiveAndEnabled) _animator.SetFloat(StyleParam, _motionStyle);
+            _locomotion.Sample(view, runSpeed, alpha, eyeYaw);
             _animation?.Apply(_locomotion.Direction, _locomotion.Crouch, _locomotion.Vertical, _locomotion.AirTurn,
                 view.Motion.Grounded, view.Match.Tick * SeatMovement.StepTime, _locomotion.JustReset,
                 view.Match.Paused || view.Match.Phase == RoundPhase.Finished);
             FitDrape(_locomotion.Crouch);
+        }
+
+        public void RefreshFaceLighting()
+        {
+            if (_faceLighting) _faceLighting.RefreshSlots();
         }
 
         public bool BindClothing(GameObject garment)
@@ -237,6 +304,7 @@ namespace AnimeCS.Play
             bool aligned = true;
             foreach (var skin in garment.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
+                if (_faceLighting) _faceLighting.IncludeClothing(skin);
                 var bones = skin.bones; bool complete = true;
                 for (int i = 0; i < bones.Length; i++)
                 {

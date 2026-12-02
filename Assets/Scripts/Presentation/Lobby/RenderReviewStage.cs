@@ -22,7 +22,7 @@ namespace AnimeCS.Play
         private readonly GameObject _root;
         private readonly Camera _camera;
         private readonly UniversalAdditionalCameraData _cameraData;
-        private readonly Light _key, _fill, _rim;
+        private readonly Light _key, _daylight, _fill, _rim;
         private readonly Material _floor, _plinth, _accentWall, _trimMetal, _accentLight;
         private readonly Mesh _backdrop;
         private readonly VolumeProfile _environment, _grading;
@@ -116,6 +116,11 @@ namespace AnimeCS.Play
             keyData.shadowRenderingLayers = 1u << 1; // MainLightShadows
             keyData.renderingLayers = 1u;
             keyData.angularDiameter = 2.2f;
+            _daylight = Lamp("Daylight bounce", LightType.Directional, Vector3.zero);
+            _daylight.transform.rotation = Quaternion.Euler(48f, 327f, 0f);
+            _daylight.color = new Color(1f, .964f, .895f);
+            _daylight.shadows = LightShadows.None;
+            _daylight.GetUniversalAdditionalLightData().renderingLayers = 1u;
             _fill = Lamp("Fill", LightType.Point, new Vector3(-2.4f, 1.35f, 0.9f));
             var fillData = _fill.GetUniversalAdditionalLightData();
             fillData.shapeRadius = 0.85f;
@@ -332,6 +337,7 @@ namespace AnimeCS.Play
             _sky.bottom.Override(day ? new Color(.51f, .56f, .63f) : rim ? new Color(.37f, .38f, .49f) : new Color(.67f, .63f, .58f));
             _key.color = rim ? new Color(.98f, .95f, 1f) : new Color(1f, .985f, .965f);
             _key.intensity = day ? 1.68f : rim ? 1.28f : 1.52f;
+            _daylight.intensity = rim ? .34f : 1.58f;
             // Classic 3/4 portrait Rembrandt key angles (Studio 146° front-left, Daylight 212° front-right, Rim 72° dramatic side-back):
             // sculpts 3D facial planes & wraps hair crown smoothly without side-slicing the top of the head!
             _presetYaw = rim ? 72f : day ? 212f : 146f;

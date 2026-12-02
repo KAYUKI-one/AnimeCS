@@ -38,6 +38,7 @@ namespace AnimeCS.Play
         private readonly RaycastHit[] _walls = new RaycastHit[32];
         private readonly ArenaPawn[] _actors;
         private readonly MapDefinition _map;
+        private readonly FootstepSurfaces _surfaces = new();
         private readonly Func<UtilityDefinition, Vector3, IThrownUtilityView> _present;
         private readonly Dictionary<Collider, int> _bodies;
         private int _tick;
@@ -146,19 +147,26 @@ namespace AnimeCS.Play
 
         public void Emit(Vector3 source, SoundKind kind, float radius, int sourceSeat = -1, bool suppressed = false, WeaponClass category=WeaponClass.Rifle, string itemId=null, MeleeAction melee=default)
         {
+            var surface = kind == SoundKind.Step
+                ? _surfaces.At(sourceSeat >= 0 ? _actors[sourceSeat].transform.position : source)
+                : FootstepSurface.Default;
             for (int i = 0; i < _actors.Length; i++)
             {
                 var actor = _actors[i]; if (!actor.Alive) continue;
                 Vector3 delta = source - actor.Eye;
                 if (delta.sqrMagnitude > radius * radius) continue;
-                int count = Physics.RaycastNonAlloc(actor.Eye, delta.normalized, _walls, delta.magnitude,
+                float distance = delta.magnitude;
+                int count = Physics.RaycastNonAlloc(actor.Eye, delta.normalized, _walls, distance,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 float reach = radius;
                 for (int k = 0; k < count; k++) if (!_bodies.ContainsKey(_walls[k].collider)) reach *= 0.5f;
                 if (delta.sqrMagnitude > reach * reach) continue;
-                var clue = new SoundClue { Kind = kind, WeaponClass=category, ItemId=itemId, Melee=melee, Own = i == sourceSeat, Suppressed = suppressed, Region = _map.NearestRegion(source),
+                var clue = new SoundClue { Kind = kind, Surface = surface, WeaponClass=category, ItemId=itemId, Melee=melee, Own = i == sourceSeat, Suppressed = suppressed, Region = _map.NearestRegion(source),
                     Bearing = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 360f) / 45f) % 8,
                     Tick = _tick, Expires = _tick + 3 * MatchRules.TickRate };
+                if (kind == SoundKind.Step)
+                    clue.StepGain = SeatAudio.FootstepGain(clue.Own, sourceSeat >= 0 && sourceSeat / LocalMatch.TeamSize == i / LocalMatch.TeamSize,
+                        distance, radius, reach);
                 _events[i,_sequence[i]++%SoundCapacity]=clue;
                 var previous=_heard[i];
                 if(!previous.HasValue || previous.Value.Tick!=_tick || !previous.Value.Own || previous.Value.Kind!=SoundKind.Gun)_heard[i]=clue;

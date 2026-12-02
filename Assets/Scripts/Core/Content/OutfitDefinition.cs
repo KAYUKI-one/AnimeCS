@@ -11,6 +11,14 @@ namespace AnimeCS.Content
         [SerializeField, InspectorName("可动第一人称手臂（Humanoid）")] private GameObject _viewRig;
         [SerializeField, InspectorName("所有本地衣柜均可使用")] private bool _included;
         [SerializeField, HideInInspector] private GarmentRegions[] _bodyRegions,_viewRegions;
+        [System.Serializable]
+        public struct FirstPersonMeshes
+        {
+            public Mesh source, arms, lowerBody;
+            public int[] armSlots, lowerBodySlots;
+        }
+        [SerializeField, HideInInspector] private FirstPersonMeshes[] _firstPersonMeshes;
+        public FirstPersonMeshes[] LocalMeshes => _firstPersonMeshes;
         [SerializeField, HideInInspector] private Material _hiddenRegion;
         public GarmentRegions[] Regions(bool view) => view ? _viewRegions : _bodyRegions;
         public Material HiddenRegion => _hiddenRegion;

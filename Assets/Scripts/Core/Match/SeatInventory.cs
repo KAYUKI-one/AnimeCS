@@ -33,6 +33,7 @@ namespace AnimeCS.Match
 
         internal void BeginRound()
         {
+            Magazine = Definition.Magazine;
             Reserve = Definition.Reserve;
             NextFireTick = 0;
             _scheduledShot = 0;

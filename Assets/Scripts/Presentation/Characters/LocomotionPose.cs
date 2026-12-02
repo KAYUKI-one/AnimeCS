@@ -12,8 +12,8 @@ namespace AnimeCS.Play
         private bool _initialized, _turning;
         private int _round;
         private float _frame, _previousAim, _turnFrom, _turnTo, _turnTime;
-        internal const float TurnThreshold = 48f;
-        internal void Sample(in SeatView seat, float speed, float alpha)
+        internal const float TurnThreshold = 48f, HipLead = 42f;
+        internal void Sample(in SeatView seat, float speed, float alpha, float? eyeYaw = null)
         {
             float frame = seat.Match.Tick + alpha;
             JustReset = !_initialized || _round != seat.Match.Round || frame + .01f < _frame;
@@ -28,10 +28,22 @@ namespace AnimeCS.Play
             bool moving = motion.Velocity.sqrMagnitude > .08f;
             float twist = Mathf.DeltaAngle(BodyYaw, seat.Yaw);
             float step = 0;
-            if (moving || !motion.Grounded)
+            if (eyeYaw.HasValue)
             {
                 _turning = false;
-                BodyYaw = Mathf.MoveTowardsAngle(BodyYaw, seat.Yaw, dt * 470f);
+                BodyYaw = eyeYaw.Value;
+            }
+            else if (moving || !motion.Grounded)
+            {
+                _turning = false;
+                float lead = 0;
+                if (moving && motion.Grounded)
+                {
+                    float heading = Mathf.Atan2(motion.Velocity.x, motion.Velocity.y) * Mathf.Rad2Deg;
+                    float relative = Mathf.DeltaAngle(seat.Yaw, heading);
+                    lead = HipLead * Mathf.Sin(relative * Mathf.Deg2Rad);
+                }
+                BodyYaw = Mathf.MoveTowardsAngle(BodyYaw, seat.Yaw + lead, dt * 240f);
             }
             else
             {
@@ -47,10 +59,13 @@ namespace AnimeCS.Play
                     if (_turnTime >= 1) _turning = false;
                 }
             }
-            Twist = Mathf.Clamp(Mathf.DeltaAngle(BodyYaw, seat.Yaw), -65, 65);
-            var velocity = Quaternion.Euler(0, -BodyYaw, 0) * new Vector3(motion.Velocity.x, 0, motion.Velocity.y);
-            var target = Vector2.ClampMagnitude(new Vector2(velocity.x, velocity.z) / Mathf.Max(.1f,speed), 1);
-            target.x += step * Mathf.Lerp(1,.65f,motion.Crouch);
+            Twist = eyeYaw.HasValue ? 0f : Mathf.Clamp(Mathf.DeltaAngle(BodyYaw, seat.Yaw), -65, 65);
+            float pace = Mathf.Clamp01(motion.Velocity.magnitude / Mathf.Max(.1f, speed));
+            var worldDirection = new Vector3(motion.Velocity.x, 0f, motion.Velocity.y).normalized;
+            var localDirection = Quaternion.Euler(0f, -BodyYaw, 0f) * worldDirection;
+            var target = moving ? new Vector2(localDirection.x, localDirection.z) * pace : Vector2.zero;
+            // In-place pivots take a short forward step instead of blending a sideways clip.
+            target.y += Mathf.Abs(step) * Mathf.Lerp(1,.65f,motion.Crouch);
             Direction = Vector2.Lerp(Direction, target, 1f - Mathf.Exp(-dt * 16f));
             float rate = dt > .00001f ? Mathf.DeltaAngle(_previousAim, seat.Yaw) / dt : 0;
             AirTurn = Mathf.Lerp(AirTurn, Mathf.Clamp(rate/170f,-1,1), 1f-Mathf.Exp(-dt*11f));

@@ -34,7 +34,10 @@ namespace AnimeCS.Tests
                 button.SendEvent(submit);
             }
 
-            Click("auth-render-review");
+            yield return null;
+            Assert.That(root.Q<Button>("auth-render-review").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(root.Q<Button>("render-review").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            game.OpenRenderReview();
             yield return null;
             if (!Application.isBatchMode) yield return new WaitForEndOfFrame();
             else yield return null;

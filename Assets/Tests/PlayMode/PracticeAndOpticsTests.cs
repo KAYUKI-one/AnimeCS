@@ -140,23 +140,14 @@ namespace AnimeCS.Tests
             while (match.Public.Tick < lookDown) yield return null;
             yield return LobbyTestServices.Capture("FirstPersonLookDown");
             var original = actors[0].Visuals.GetComponentInChildren<Animator>();
-            var held = actors[0].Visuals.GetComponentsInChildren<Transform>().Single(t => t.name == "Weapon");
             var visible = original.GetComponentsInChildren<SkinnedMeshRenderer>().Single(s => s.name == "First-person body");
             var shadow = original.GetComponentsInChildren<SkinnedMeshRenderer>().Single(s => s.name == "Full character shadow");
             Assert.That(visible.enabled, Is.True);
             Assert.That(shadow.enabled, Is.True);
             game.SetThirdPerson(true);
-            yield return null; yield return new WaitForEndOfFrame();
-            Assert.That(game.ThirdPerson, Is.True);
-            Assert.That(actors[0].Visuals.GetComponentInChildren<Animator>(), Is.SameAs(original));
-            Assert.That(held.gameObject.activeInHierarchy, Is.True);
-            Assert.That(visible.enabled || shadow.enabled, Is.False);
-            Assert.That(Vector3.Distance(main.transform.position, actors[0].Visuals.position), Is.GreaterThan(.6f));
+            Assert.That(game.ThirdPerson, Is.False, "Competitive maps lock the first-person camera");
             drivers[0].pitch = 0;
-            var orbit = (CharacterCamera)typeof(LocalGame).GetField("_characterCamera",flags).GetValue(game);
-            orbit.Orbit(new Vector2(139f, 0), 1f);
-            yield return LobbyTestServices.Capture("ThirdPersonOrbit");
-            game.SetThirdPerson(false);
+            var statureField = typeof(AppearancePresenter).GetField("_stature", flags);
             foreach(bool crouch in new[]{false,true})
             {
                 var attackIds = new HashSet<string>();
@@ -167,9 +158,8 @@ namespace AnimeCS.Tests
                 float expected=crouch?1.16f:1.62f;
                 Assert.That(main.transform.position.y-actors[0].Visuals.position.y,Is.EqualTo(expected).Within(.004));
                 var facing = Quaternion.Euler(0, drivers[0].yaw, 0) * Vector3.forward;
-                Assert.That(Vector3.Dot(main.transform.position - actors[0].Visuals.position, facing), Is.EqualTo(.08f).Within(.006f));
-                // Seat zero uses the first-person camera. The other four attack seats
-                // and five defend seats cover all eight third-person rigs.
+                Assert.That(Vector3.Dot(main.transform.position - actors[0].Visuals.position, facing), Is.EqualTo(0f).Within(.006f));
+                // Seat zero uses the first-person camera. The other seats cover all five native rigs.
                 for(int i=1;i<LocalMatch.Seats;i++)
                 {
                     var view = match.BindSeat(i).Read();
@@ -178,8 +168,12 @@ namespace AnimeCS.Tests
                     Assert.That(rig, Is.Not.Null, character.Id);
                     Assert.That(character.Faction, Is.EqualTo(view.Side), $"Seat {i}");
                     (view.Side == Side.Attack ? attackIds : defendIds).Add(character.Id);
+                    var stature = (Transform)statureField.GetValue(viewers[i]);
+                    Assert.That(stature, Is.Not.Null, character.Id);
+                    Assert.That(stature.localScale, Is.EqualTo(Vector3.one), character.Id + " native scale");
+                    Assert.That(actors[i].Eye.y - actors[i].transform.position.y, Is.EqualTo(expected).Within(.001f),
+                        character.Id + " simulation eye height");
                     var face=rig.GetBoneTransform(HumanBodyBones.Head).TransformPoint(character.FaceAnchor);
-                    Assert.That(face.y-actors[i].Visuals.position.y,Is.EqualTo(expected).Within(.008),character.Id);
                     var renderer=rig.GetComponentInChildren<SkinnedMeshRenderer>();
                     var baked=new Mesh();
                     try
@@ -195,9 +189,13 @@ namespace AnimeCS.Tests
                             var vertex = toWorld.MultiplyPoint3x4(vertices[v]);
                             if (vertex.y < sole.y) sole = vertex;
                         }
+                        Assert.That(float.IsPositiveInfinity(sole.y), Is.False, character.Id + " has a weighted sole");
+                        float visualEyeHeight = face.y - sole.y;
+                        Assert.That(visualEyeHeight, Is.GreaterThan(0f), character.Id + " visual eyes above sole");
+                        if (!crouch)
+                            Assert.That(visualEyeHeight, Is.InRange(1.30f, 1.72f), character.Id + " standing visual eye height");
                         if (view.Motion.Grounded)
                         {
-                            Assert.That(float.IsPositiveInfinity(sole.y), Is.False, character.Id + " has a weighted sole");
                             float floor = actors[i].Visuals.position.y - actors[i].GroundSkin;
                             if (Physics.Raycast(sole + Vector3.up * .28f, Vector3.down, out var contact, .56f,
                                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && contact.normal.y < .9999f)
@@ -211,8 +209,8 @@ namespace AnimeCS.Tests
                     Assert.That(hit.transform.TransformPoint(hit.center).y-actors[i].transform.position.y,Is.EqualTo(expected+.006).Within(.001));
                     Assert.That(hit.radius * hit.transform.lossyScale.x * 2f, Is.EqualTo(.29f).Within(.001f), character.Id);
                 }
-                Assert.That(attackIds, Is.EquivalentTo(new[] { "character.flor", "character.startraveler", "character.firefly", "character.nora" }));
-                Assert.That(defendIds, Is.EquivalentTo(new[] { "character.mornye", "character.rover", "character.lily", "character.michele" }));
+                Assert.That(attackIds, Is.EquivalentTo(new[] { "character.rover", "character.mishty", "character.suomi" }));
+                Assert.That(defendIds, Is.EquivalentTo(new[] { "character.lily", "character.lilymain" }));
             }
             // Attack pistol has a visible flash. Shoot away from other actors so the driver remains alive.
             yield return null; yield return null;
@@ -236,6 +234,25 @@ namespace AnimeCS.Tests
             Assert.That((remote.localPosition-remoteGun.Muzzle(false)).sqrMagnitude,Is.LessThan(.000001));
             Assert.That(remote.gameObject.layer,Is.Not.EqualTo(LayerMask.NameToLayer(CharacterCamera.HiddenLayer)));
             game.ReturnToLobby();
+            game.SelectMap(catalog.Find<MapDefinition>("map.practice"));
+            game.Restart();
+            yield return new WaitUntil(() => game.Ready);
+            original = actors[0].Visuals.GetComponentInChildren<Animator>();
+            var held = actors[0].Visuals.GetComponentsInChildren<Transform>().Single(t => t.name == "Weapon");
+            visible = original.GetComponentsInChildren<SkinnedMeshRenderer>().Single(s => s.name == "First-person body");
+            shadow = original.GetComponentsInChildren<SkinnedMeshRenderer>().Single(s => s.name == "Full character shadow");
+            game.SetThirdPerson(true);
+            yield return null; yield return new WaitForEndOfFrame();
+            Assert.That(game.ThirdPerson, Is.True);
+            Assert.That(actors[0].Visuals.GetComponentInChildren<Animator>(), Is.SameAs(original));
+            Assert.That(held.gameObject.activeInHierarchy, Is.True);
+            Assert.That(visible.enabled || shadow.enabled, Is.False);
+            Assert.That(Vector3.Distance(main.transform.position, actors[0].Visuals.position), Is.GreaterThan(.6f));
+            var orbit = (CharacterCamera)typeof(LocalGame).GetField("_characterCamera",flags).GetValue(game);
+            orbit.Orbit(new Vector2(139f, 0), 1f);
+            yield return LobbyTestServices.Capture("ThirdPersonOrbit");
+            game.ReturnToLobby();
+            Assert.That(game.ThirdPerson, Is.False);
         }
     }
 }

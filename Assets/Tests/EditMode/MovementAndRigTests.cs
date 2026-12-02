@@ -111,7 +111,8 @@ namespace AnimeCS.Tests
             pose.Sample(seat, speed, 0f);
             Assert.That(pose.BodyYaw, Is.GreaterThan(0f).And.LessThan(48f));
             Assert.That(pose.Twist, Is.GreaterThan(0f).And.LessThan(48f));
-            Assert.That(pose.Direction.x, Is.GreaterThan(0f));
+            Assert.That(pose.Direction.y, Is.GreaterThan(0f));
+            Assert.That(pose.Direction.x, Is.EqualTo(0f));
             for (int i = 0; i < 60; i++)
             {
                 seat.Match.Tick++;

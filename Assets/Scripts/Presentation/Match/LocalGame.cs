@@ -44,8 +44,14 @@ namespace AnimeCS.Play
         private readonly TeamNameplates.Entry[] _teamTags=new TeamNameplates.Entry[LocalMatch.TeamSize];
         private LocalMatch _match;
         private int _cameraMask;
-        private float _matchFov;
+        private const float CombatFov = 72f, OrbitFov = 42f;
+        private float _baseFov = CombatFov;
         private CharacterCamera _characterCamera;
+        private ViewmodelCamera _viewmodel;
+        private FpsPresentationBank _fps;
+        private float _gaitPhase;
+        private Vector3 _gaitAngles;
+        private int _cameraSeat = -1, _cameraRound = -1;
         public bool ThirdPerson => _characterCamera?.ThirdPerson == true;
         private SeatDatagramHost _remote;
         private int _remoteSeat=MatchFormat.TeamSize;
@@ -56,7 +62,16 @@ namespace AnimeCS.Play
             var socket=new SeatDatagramHost(endpoint);_remote?.Dispose();_remote=socket;_remoteSeat=seat;
             return _remote.LocalEndpoint;
         }
-        private double _time;
+        private const int MaxFrameTicks = 3;
+        private double _accumulatedTime;
+        private int _onlineClockRound;
+        // Both the local simulation and the online input pump write their elapsed time here.
+        // Bound the accumulated debt before either loop consumes it.
+        private double _time
+        {
+            get => _accumulatedTime;
+            set => _accumulatedTime = _discardFrameTime ? 0d : Math.Min(value, (double)MaxFrameTicks / MatchRules.TickRate);
+        }
         private Scene _loadedMap;
         private GameObject _mapRoot;
         private UnityEngine.AI.NavMeshDataInstance _navigation;
@@ -140,6 +155,7 @@ namespace AnimeCS.Play
         internal void PreviewWardrobe(WardrobeLoadout wear,string gun,bool first,bool inspectItem=false,bool unarmed=false,
             WornItems? previewWorn=null, string previewSkin=null)
         {
+            if (!InLobby || _renderReview != null) return;
             _preview.Show(new LobbyMember(wear.outfitId,gun,previewSkin??wear.SkinFor(gun),previewWorn??wear.worn,
                 unarmed:unarmed),Array.Empty<LobbyMember>());
             _preview.SetPageFraming(inspectItem ? .55f : .50f);
@@ -156,6 +172,7 @@ namespace AnimeCS.Play
         internal void RotateLobby(float angle) => _preview.Rotate(angle);
         private void ShowParty(WardrobeProfile profile)
         {
+            if (!InLobby || _renderReview != null) return;
             string id = LobbyWeaponId;
             var state = Account?.State;
             var current = profile.current;
@@ -191,10 +208,12 @@ namespace AnimeCS.Play
             if (GraphicsOptions.CanWarm(_presentation.lobbyShaders))
             {
                 InLobby=false; _preparing=true;
+                _preview.SetLighting(false);
                 _loading.Boot();
                 yield return GraphicsOptions.WarmUp(_presentation.lobbyShaders,ShowWarmup);
                 _loading.style.display=DisplayStyle.None;
                 _preparing=false; InLobby=true;
+                _preview.SetLighting(true);
             }
             yield return null;
             var args=Environment.GetCommandLineArgs();int address=Array.IndexOf(args,"-seat-host");
@@ -212,19 +231,43 @@ namespace AnimeCS.Play
         private Volume _matchVolume;
         private VolumeProfile _matchProfile;
         private Shadows _matchShadows;
-        private int _matchWarmup;
+        private VolumeProfile _viewmodelShadowProfile;
+        private UniversalAdditionalCameraData _viewmodelData;
+        private const int TracedHistoryRenders = 12;
+        private const double MipWaitSeconds = 1.5, RenderStallSeconds = 2.0, MaxWarmupSeconds = 5.0;
+        private int _matchWarmup, _tracedWarmup, _lastMatchRender = -1;
+        private bool _warmingPresentation;
+        private readonly Dictionary<Texture2D, int> _matchMips = new();
+        private float _originalMipBudget, _matchMipBudget;
+        private AntialiasingMode _lobbyAntialiasing;
+        private AntialiasingQuality _lobbyAntialiasingQuality;
         private bool _matchRaySupported;
-        private Light _sceneSun, _mapSun;
+        private Light _sceneSun, _mapSun, _matchCharacterFill;
         private bool _mapOwnsLighting, _probesPending;
         private void ShowWarmup(int completed,int total) => _loading.ShaderProgress(completed,total);
         private void MapLight(bool inMatch)
         {
+            if (!inMatch)
+            {
+                _viewmodel?.SetLocalBody(false);
+                _viewmodel?.Disable();
+            }
             if(_globalGrade) _globalGrade.sharedProfile=inMatch && SelectedMap && SelectedMap.CombatGrade?SelectedMap.CombatGrade:_presentation.daylightGrade;
             if (_matchVolume)
             {
                 _matchVolume.enabled = inMatch;
-                if (_baseData) _baseData.renderPostProcessing = inMatch || _presentation.daylightGrade;
-                ResetMatchShadows(inMatch && MatchPresentation.SupportsRayShadows);
+                if (_baseData) _baseData.renderPostProcessing = inMatch || _presentation.daylightGrade || _presentation.renderReviewGrade;
+            }
+            ResetMatchShadows(inMatch && MatchPresentation.SupportsRayShadows);
+            if (_baseData)
+            {
+                // A one-sample pipeline can be a hardware limitation. Only an available, saved
+                // "Off" choice in desktop graphics overrides the match camera's SMAA default.
+                bool aaOff = GraphicsOptions.MaxSamples > 1 && PlayerPrefs.GetInt("AnimeCS.Video.MSAA", 0) == 1;
+                _baseData.antialiasing = inMatch
+                    ? (aaOff ? AntialiasingMode.None : AntialiasingMode.SubpixelMorphologicalAntiAliasing)
+                    : _lobbyAntialiasing;
+                _baseData.antialiasingQuality = inMatch ? AntialiasingQuality.High : _lobbyAntialiasingQuality;
             }
             bool authored=inMatch && _mapSun;
             if (_mapOwnsLighting && _loadedMap.IsValid() && _loadedMap.isLoaded)
@@ -241,13 +284,79 @@ namespace AnimeCS.Play
             }
             if (_sceneSun) _sceneSun.enabled = !authored;
             if (_mapSun) _mapSun.enabled = authored;
-            RenderSettings.sun = authored ? _mapSun : _sceneSun;
+            var sun = authored ? _mapSun : _sceneSun;
+            RenderSettings.sun = sun;
+            SetCharacterFill(inMatch, sun);
+            if (inMatch && sun)
+            {
+                sun.cullingMask |= ViewmodelCamera.Mask;
+                sun.color = new Color(1f, .972f, .940f);
+                sun.GetUniversalAdditionalLightData().angularDiameter = 2.2f;
+            }
+            if (inMatch)
+            {
+                bool dustII = SelectedMap && SelectedMap.Id == "map.dust2";
+                RenderSettings.fog = false;
+                if (_matchProfile) ApplyMapGrade(dustII);
+                _baseFov = ThirdPerson ? OrbitFov : CombatFov;
+            }
+            _warmingPresentation = inMatch && _preparing;
+        }
+
+        private void SetCharacterFill(bool inMatch, Light sun)
+        {
+            if (inMatch && sun && !_matchCharacterFill)
+            {
+                var go = new GameObject("Match character fill");
+                go.transform.SetParent(transform, false);
+                _matchCharacterFill = go.AddComponent<Light>();
+                _matchCharacterFill.type = LightType.Directional;
+                _matchCharacterFill.shadows = LightShadows.None;
+                _matchCharacterFill.cullingMask = (1 << AppearancePresenter.CharacterLayer) | ViewmodelCamera.Mask;
+                _matchCharacterFill.color = new Color(.99f, .98f, .96f);
+                _matchCharacterFill.intensity = 1.23f;
+                var data = _matchCharacterFill.GetUniversalAdditionalLightData();
+                data.renderingLayers = AppearancePresenter.CharacterFillRenderingLayer;
+                data.baseContribution = 1f;
+                data.rimContribution = .25f;
+                data.outlineContribution = 0f;
+            }
+            if (!_matchCharacterFill) return;
+            _matchCharacterFill.enabled = inMatch && sun;
+            if (_matchCharacterFill.enabled)
+                _matchCharacterFill.transform.rotation = Quaternion.Euler(30f, sun.transform.eulerAngles.y + 168f, 0f);
+        }
+
+        private void ApplyMapGrade(bool dustII)
+        {
+            var source = _matchVolume.sharedProfile;
+            if (_matchProfile.TryGet<Bloom>(out var bloom) && source.TryGet<Bloom>(out var originalBloom))
+            {
+                Set(bloom.threshold, originalBloom.threshold, 1.28f);
+                Set(bloom.intensity, originalBloom.intensity, .14f);
+                Set(bloom.scatter, originalBloom.scatter, .42f);
+            }
+            if (_matchProfile.TryGet<ColorAdjustments>(out var color) && source.TryGet<ColorAdjustments>(out var originalColor))
+            {
+                Set(color.postExposure, originalColor.postExposure, 0f);
+                Set(color.contrast, originalColor.contrast, 8f);
+                Set(color.saturation, originalColor.saturation, 8f);
+            }
+
+            void Set(VolumeParameter<float> parameter, VolumeParameter<float> original, float outdoorValue)
+            {
+                parameter.overrideState = dustII || original.overrideState;
+                parameter.value = dustII ? outdoorValue : original.value;
+            }
         }
 
         private void ResetMatchShadows(bool raySupported)
         {
+            raySupported = raySupported && _matchShadows;
             _matchRaySupported = raySupported;
-            _matchWarmup = raySupported ? MatchPresentation.RayWarmupRenders : 0;
+            _tracedWarmup = raySupported ? TracedHistoryRenders : 0;
+            _lastMatchRender = -1;
+            _matchWarmup = MatchPresentation.RayWarmupRenders;
             SetMatchShadowMode(false);
         }
 
@@ -260,15 +369,26 @@ namespace AnimeCS.Play
 
         private void OnMatchCameraRendered(ScriptableRenderContext context, Camera camera)
         {
-            if (camera != _camera || !_matchVolume.enabled) return;
-            bool supported = MatchPresentation.SupportsRayShadows;
+            if (camera != _camera || InLobby || (_matchVolume && !_matchVolume.enabled)) return;
+            if (_lastMatchRender == Time.frameCount) return;
+            _lastMatchRender = Time.frameCount;
+            bool supported = _matchShadows && MatchPresentation.SupportsRayShadows;
             if (_matchRaySupported != supported) ResetMatchShadows(supported);
-            else if (MatchPresentation.FinishedRayWarmup(camera, _camera, ref _matchWarmup)) SetMatchShadowMode(true);
+            else if (_matchWarmup > 0)
+            {
+                if (--_matchWarmup == 0 && supported) SetMatchShadowMode(true);
+            }
+            else if (_tracedWarmup > 0) --_tracedWarmup;
         }
 
         private void ApplyDaylight()
         {
             _baseData=_camera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (_baseData)
+            {
+                _lobbyAntialiasing = _baseData.antialiasing;
+                _lobbyAntialiasingQuality = _baseData.antialiasingQuality;
+            }
             if (_presentation.renderReviewGrade)
             {
                 var volumeRoot = new GameObject("Match character grading") { layer = gameObject.layer };
@@ -280,10 +400,29 @@ namespace AnimeCS.Play
                 _matchVolume.sharedProfile = _presentation.renderReviewGrade;
                 _matchProfile = _matchVolume.profile;
                 _matchProfile.TryGet(out _matchShadows);
+                if (_matchShadows) _matchShadows.shadowScatterMode.Override(ShadowScatterMode.None);
+                // Provide bright outdoor DanbaidongRP SkySystem SH so shadow-side anime faces match Render Review clarity.
+                if (!_matchProfile.TryGet<VisualSky>(out var visualSky)) visualSky = _matchProfile.Add<VisualSky>(true);
+                visualSky.skyType.Override(SkyType.Gradient);
+                if (!_matchProfile.TryGet<GradientSky>(out var gradientSky)) gradientSky = _matchProfile.Add<GradientSky>(true);
+                gradientSky.skyIntensityMode.Override(SkyIntensityMode.Exposure);
+                gradientSky.exposure.Override(-.52f);
+                gradientSky.top.Override(new Color(.58f, .74f, .89f));
+                gradientSky.middle.Override(new Color(.86f, .84f, .80f));
+                gradientSky.bottom.Override(new Color(.62f, .60f, .57f));
                 MatchPresentation.ConfigureRayBias(_matchProfile);
                 _camera.depthTextureMode |= DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
-                RenderPipelineManager.endCameraRendering += OnMatchCameraRendered;
+                // The color-only arms share the world grade, but must not build a second skinned RTAS.
+                var viewLight = new GameObject("Viewmodel shadow settings") { layer = ViewmodelCamera.Layer };
+                viewLight.transform.SetParent(transform, false);
+                var viewVolume = viewLight.AddComponent<Volume>();
+                viewVolume.isGlobal = true;
+                viewVolume.priority = _matchVolume.priority + 1;
+                _viewmodelShadowProfile = ScriptableObject.CreateInstance<VolumeProfile>();
+                _viewmodelShadowProfile.Add<Shadows>().rayTracing.Override(false);
+                viewVolume.sharedProfile = _viewmodelShadowProfile;
             }
+            RenderPipelineManager.endCameraRendering += OnMatchCameraRendered;
             if(_presentation.daylightGrade)
             {
                 var grade=gameObject.AddComponent<UnityEngine.Rendering.Volume>();
@@ -412,12 +551,13 @@ namespace AnimeCS.Play
 
         private void InitializeMatch()
         {
+            _viewmodel = new ViewmodelCamera(_camera);
             for (int i = 0; i < _actors.Length; i++)
             {
                 var actor = new GameObject("Seat " + (i + 1)); actor.transform.SetParent(transform, false);
                 _actors[i] = actor.AddComponent<ArenaPawn>();
                 _actors[i].Tuning = _rules.movement ?? SeatMovement.Defaults;
-                _avatars[i] = new AppearancePresenter(_catalog, _actors[i], _camera.transform,_presentation,_objectiveModel);
+                _avatars[i] = new AppearancePresenter(_catalog, _actors[i], _camera.transform,_presentation,_objectiveModel,_viewmodel);
             }
             _profiles = new LocalProfileStore(Path.Combine(Application.persistentDataPath, "wardrobe-v1.json"));
             if (_objectiveModel != null)
@@ -426,9 +566,10 @@ namespace AnimeCS.Play
                 AppearancePresenter.AddVisual(_objectiveModel, _objective.transform, Vector3.zero);
             }
             _keyboard = new KeyboardSeat(_actions);
-            _audio = new SeatAudio(gameObject.AddComponent<AudioSource>(), _audioClips, _presentation);
-            _cameraMask = _camera.cullingMask;
-            _matchFov = _camera.fieldOfView;
+            _fps = FpsPresentationBank.Load();
+            _audio = new SeatAudio(gameObject.AddComponent<AudioSource>(), _audioClips, _presentation, _catalog);
+            _cameraMask = _camera.cullingMask & ~ViewmodelCamera.Mask;
+            _camera.cullingMask = _cameraMask;
             _characterCamera = new CharacterCamera(_camera);
             _aspect=(PlayAspect)Mathf.Clamp(PlayerPrefs.GetInt(AspectKey,0),0,2);
             _friendlyCues=PlayerPrefs.GetInt(CuesKey,1)!=0;
@@ -450,6 +591,7 @@ namespace AnimeCS.Play
             _hud.LobbyRequested += ReturnToLobby;
             _hud.EndRoomRequested += EndOnlineRoom;
             _hud.TargetMotionRequested += ToggleTargetMotion;
+            _hud.PerspectiveRequested += TogglePerspective;
             _teamIds = new TeamNameplates(_hudHost.Q("hud"),_teamTags.Length);
             Account = new AnimeCS.Accounts.AccountClient();
             _lobby = new LobbyScreen(_lobbyHost,_presentation.lobby,_presentation.lobbyTheme,_catalog,this);
@@ -462,7 +604,7 @@ namespace AnimeCS.Play
             _lobby.FriendlyCuesRequested += SetLobbyFriendlyCues;
             _lobby.SensitivityRequested += SetLobbySensitivity;
             _lobby.VolumeRequested += SetLobbyVolume;
-            _preview = new LobbyPreview(transform,_camera,_presentation,_catalog);
+            _preview = new LobbyPreview(transform,_camera,_presentation,_catalog,_sceneSun);
             ReturnToLobby();
         }
 
@@ -505,6 +647,7 @@ namespace AnimeCS.Play
         public void Restart()
         {
             if (_preparing) return;
+            if (!SelectedMap.Practice) SetThirdPerson(false);
             CloseRenderReview();
             if (_online!=null) { RestartOnlineRoom(); return; }
             if (!_queuedStart) ShowLineup();
@@ -513,6 +656,7 @@ namespace AnimeCS.Play
             if (_world==null) { StartCoroutine(ChangeMap(SelectedMap)); return; }
             _queuedStart=false;
             _preparing=true;
+            _viewmodel?.Disable();
             _entry=StartCoroutine(EnterMatch());
         }
 
@@ -522,12 +666,31 @@ namespace AnimeCS.Play
             yield return null;
             yield return GraphicsOptions.WarmUp(_presentation.matchShaders,ShowWarmup);
             _loading.Progress(.62f,"正在准备角色");
-            if (_onlineRequested) { yield return EnterOnline(); yield break; }
+            if (_onlineRequested)
+            {
+                var onlineEntry = EnterOnline();
+                bool warmed = false;
+                while (onlineEntry.MoveNext())
+                {
+                    // The handshake yields after submitting its first world snapshot, with the
+                    // loading screen still visible. Finish the shared render warmup at that point.
+                    if (_warmingPresentation && !warmed)
+                    {
+                        yield return WaitForMatchRendering();
+                        warmed = true;
+                    }
+                    yield return onlineEntry.Current;
+                }
+                _warmingPresentation = false;
+                ResetFrameClock();
+                yield break;
+            }
             var profile = ReadWardrobe();
             var mode=Mode;
             var opening=LocalMatch.OpeningFor(mode,_firstSide);
             int seed=_entrySeed;
             _match = new LocalMatch(_catalog, _rules, _world, seed, opening, profile,mode);
+            SettleSpawnFeet();
             for (int member=0;member<_teammates.Count;member++)
                 _match.SetSeatDisplayId(member+1,_teammates[member].displayId);
             for (int i = 0; i < _ports.Length; i++)
@@ -548,16 +711,172 @@ namespace AnimeCS.Play
             _hud.StartMatch(_match,profile.current,mode==MatchMode.AimPractice,canRestart:true);
             ApplyAspect();MapLight(true);
             _time=0;
-            _loading.Progress(.93f,"正在绘制场景");
-            // Submit the actual world, skin layouts, camera stack and HUD before the first playable tick.
+            _loading.Progress(.93f,"正在准备光影");
+            // Submit the actual world, skin layouts, camera stack and complete DXR RTAS warmup behind the loading veil.
             Draw();
-            yield return null;
-            yield return null;
+            yield return WaitForMatchRendering();
             _loading.Progress(1,"资源就绪");
             RecordEntry(mode);
-            _discardFrameTime=true;
+            _warmingPresentation = false;
+            ResetFrameClock();
             _preparing=false; _entry=null; _loading.style.display=DisplayStyle.None;
             UpdatePointer();
+        }
+
+        private IEnumerator WaitForMatchRendering()
+        {
+            RequestCharacterMips();
+            double start = Time.realtimeSinceStartupAsDouble, lastProgress = start;
+            int lastRender = _lastMatchRender;
+            bool waitingForMips = false;
+            while (true)
+            {
+                double now = Time.realtimeSinceStartupAsDouble;
+                bool pending = now - start < MipWaitSeconds && !CharacterMipsReady();
+                if (pending)
+                {
+                    // Streaming accounts for the new camera and forced mips asynchronously.
+                    ReserveMipBudget(Texture.desiredTextureMemory);
+                }
+                else if (waitingForMips)
+                {
+                    // Accumulate against the final surface normals, including after a residency change.
+                    if (_matchRaySupported) _tracedWarmup = TracedHistoryRenders;
+                    else _matchWarmup = MatchPresentation.RayWarmupRenders;
+                }
+                waitingForMips = pending;
+                if (!pending && _matchWarmup == 0 && _tracedWarmup == 0) yield break;
+                if (_lastMatchRender != lastRender)
+                {
+                    lastRender = _lastMatchRender;
+                    lastProgress = now;
+                }
+                if (now - lastProgress >= RenderStallSeconds || now - start >= MaxWarmupSeconds)
+                {
+                    // A suspended camera has no valid temporal history to reveal.
+                    _matchWarmup = _tracedWarmup = 0;
+                    SetMatchShadowMode(false);
+                    yield break;
+                }
+                yield return null;
+                _online?.Poll();
+            }
+        }
+
+        private void RequestCharacterMips()
+        {
+            ReleaseCharacterMips();
+            if (!QualitySettings.streamingMipmapsActive) return;
+            var materials = new HashSet<Material>();
+            var renderers = new List<Renderer>();
+            var slots = new List<Material>();
+            var properties = new List<int>();
+            // The snapshot can contain inactive seats online. Only the submitted roster owns requests.
+            for (int i = 0; i < _actors.Length; i++)
+            {
+                if (_online != null ? !_shown[i] : !_actors[i].Alive) continue;
+                _actors[i].Visuals.GetComponentsInChildren(true, renderers);
+                foreach (var renderer in renderers)
+                {
+                    renderer.GetSharedMaterials(slots);
+                    foreach (var material in slots)
+                    {
+                        if (!material || !materials.Add(material)) continue;
+                        material.GetTexturePropertyNameIDs(properties);
+                        foreach (int id in properties)
+                        {
+                            if (material.GetTexture(id) is not Texture2D texture || !texture.streamingMipmaps ||
+                                !_matchMips.TryAdd(texture, texture.requestedMipmapLevel)) continue;
+                            texture.requestedMipmapLevel = 0;
+                        }
+                    }
+                }
+            }
+            if (_matchMips.Count == 0) return;
+            // A mip request is still budget-limited, even when the streaming queue is empty.
+            ulong desired = Texture.desiredTextureMemory, resident = Texture.currentTextureMemory;
+            foreach (var texture in _matchMips.Keys)
+            {
+                desired += MissingMipBytes(texture, texture.desiredMipmapLevel);
+                resident += MissingMipBytes(texture, texture.loadedMipmapLevel);
+            }
+            _originalMipBudget = _matchMipBudget = QualitySettings.streamingMipmapsMemoryBudget;
+            ReserveMipBudget(Math.Max(desired, resident));
+        }
+
+        private void ReserveMipBudget(ulong bytes)
+        {
+            const ulong mib = 1024 * 1024;
+            float needed = (bytes + mib - 1) / mib;
+            if (needed <= _matchMipBudget || QualitySettings.streamingMipmapsMemoryBudget != _matchMipBudget) return;
+            QualitySettings.streamingMipmapsMemoryBudget = _matchMipBudget = needed;
+        }
+
+        private static ulong MissingMipBytes(Texture2D texture, int loadedLevel)
+        {
+            ulong bytes = 0;
+            for (int i = 0; i < Mathf.Min(loadedLevel, texture.mipmapCount); i++)
+                bytes += UnityEngine.Experimental.Rendering.GraphicsFormatUtility.ComputeMipmapSize(
+                    Mathf.Max(1, texture.width >> i), Mathf.Max(1, texture.height >> i), texture.graphicsFormat);
+            return bytes;
+        }
+
+        private bool CharacterMipsReady()
+        {
+            foreach (var texture in _matchMips.Keys)
+                if (texture && !texture.IsRequestedMipmapLevelLoaded()) return false;
+            return true;
+        }
+
+        private void ReleaseCharacterMips()
+        {
+            if (_matchMips.Count == 0) return;
+            foreach (var request in _matchMips)
+            {
+                if (!request.Key || request.Key.requestedMipmapLevel != 0) continue;
+                if (request.Value < 0) request.Key.ClearRequestedMipmapLevel();
+                else request.Key.requestedMipmapLevel = request.Value;
+            }
+            _matchMips.Clear();
+            if (_matchMipBudget > _originalMipBudget && QualitySettings.streamingMipmapsMemoryBudget == _matchMipBudget)
+                QualitySettings.streamingMipmapsMemoryBudget = _originalMipBudget;
+        }
+
+        private void SettleSpawnFeet()
+        {
+            foreach (var actor in _actors)
+            {
+                if (!actor.Alive || !Physics.Raycast(actor.transform.position + Vector3.up * .05f, Vector3.down,
+                        .30f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+                // Resolve the authored ground clearance and both interpolation endpoints before the camera cut.
+                for (int step = 0; step < 6; step++)
+                {
+                    if (!actor.Move(Vector2.zero, actor.Yaw, actor.Pitch, false, false).Grounded) continue;
+                    actor.Move(Vector2.zero, actor.Yaw, actor.Pitch, false, false);
+                    break;
+                }
+            }
+        }
+
+        private IEnumerator WarmRound()
+        {
+            _warmingPresentation = _preparing = true;
+            _loading.Progress(1f, "正在准备新回合");
+            _loading.style.display = DisplayStyle.Flex;
+            ResetMatchShadows(MatchPresentation.SupportsRayShadows);
+            yield return null; // Draw installs the new round's skins and camera before collecting textures.
+            yield return WaitForMatchRendering();
+            ResetFrameClock();
+            _warmingPresentation = _preparing = false;
+            _entry = null;
+            _loading.style.display = DisplayStyle.None;
+            UpdatePointer();
+        }
+
+        private void ResetFrameClock()
+        {
+            _time = 0;
+            _discardFrameTime = true;
         }
 
         public void ReturnToLobby()
@@ -565,6 +884,7 @@ namespace AnimeCS.Play
             ReleaseRenderReview();
             StopOnline();
             if (_entry!=null) StopCoroutine(_entry);
+            ReleaseCharacterMips();
             _entry=null; _queuedStart=_preparing=false; _loading.style.display=DisplayStyle.None;
             _match?.SetPaused(true); InLobby=true; _time=0; ApplyAspect();MapLight(false);
             GraphicsOptions.SetLobbyPacing(true);
@@ -572,9 +892,9 @@ namespace AnimeCS.Play
             foreach (var obj in _kitModels) obj.SetActive(false);
             foreach (var model in _drops.Values) AppearancePresenter.Retire(model);
             _drops.Clear();
-            _audio.Stop(); _camera.cullingMask=_cameraMask;
+            _audio.Stop(); _cameraSeat = -1; _camera.cullingMask=_cameraMask;
             SetThirdPerson(false);
-            if (_baseData) _baseData.renderPostProcessing=_presentation.daylightGrade;
+            if (_baseData) _baseData.renderPostProcessing=_presentation.daylightGrade || _presentation.renderReviewGrade;
             foreach (var avatar in _avatars) avatar.Hide();
             _lobbyHost.style.display=DisplayStyle.Flex; _hudHost.style.display=DisplayStyle.None;
             Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
@@ -584,14 +904,14 @@ namespace AnimeCS.Play
 
         private void LateUpdate()
         {
-            if (_preparing) return;
+            if (_preparing && !_warmingPresentation) return;
             if (InLobby)
             {
                 if (_renderReview != null) _renderReview.Present();
-                else _preview.Present();
+                else if (_preview != null) _preview.Present();
                 return;
             }
-            if (!Ready) return;
+            if (_world == null || _viewmodel == null || (!Ready && !_warmingPresentation)) return;
             float alpha=Mathf.Clamp01((float)(_time*MatchRules.TickRate));
             if (_online!=null)
             {
@@ -604,6 +924,20 @@ namespace AnimeCS.Play
             }
             var self=Player.Read();
             var watched=self.Health>0 ? self : Player.WatchTeam();
+            var subject = watched.Seat >= 0 ? _avatars[watched.Seat] : null;
+            _viewmodel.SetLocalBody(subject?.FirstPerson == true);
+            if (_camera.isActiveAndEnabled && subject?.ViewmodelVisible == true && _viewmodel.Supported())
+            {
+                _viewmodel.Sync(_presentation.viewmodelFieldOfView, _presentation.viewmodelZoomFollow, CombatFov);
+                if (_viewmodelShadowProfile)
+                {
+                    if (!_viewmodelData) _viewmodelData = _viewmodel.Camera.GetUniversalAdditionalCameraData();
+                    _viewmodelData.volumeLayerMask = _baseData.volumeLayerMask.value | ViewmodelCamera.Mask;
+                }
+                _viewmodel.Flash = subject.FlashRenderer;
+                _viewmodel.FlashMesh = subject.FlashMesh;
+            }
+            else if (ViewmodelCamera.Active == _viewmodel) _viewmodel.Disable();
             PresentTeamTags(self,watched,alpha);
         }
 
@@ -645,7 +979,20 @@ namespace AnimeCS.Play
 
         private void Update()
         {
-            if (_keyboard == null || _queuedStart || _preparing) return;
+            if (_keyboard == null || _queuedStart) return;
+            if (_preparing)
+            {
+                if (_warmingPresentation)
+                {
+                    if (_online != null) RenderOnline();
+                    else
+                    {
+                        foreach (var avatar in _avatars) avatar.BeforeAnimation();
+                        Draw();
+                    }
+                }
+                return;
+            }
             _keyboard.ReadMenuKeys(out bool pause, out bool shop);
             if (_renderReview != null)
             {
@@ -654,22 +1001,23 @@ namespace AnimeCS.Play
                 return;
             }
             if (InLobby) { _preview.BeforeAnimation(); if (pause) _lobby.Back(); return; }
-            if (_online!=null) { UpdateOnline(pause,shop); return; }
+            if (_online!=null)
+            {
+                UpdateOnline(pause,shop);
+                _discardFrameTime = false;
+                return;
+            }
             if (!Ready) return;
             foreach(var avatar in _avatars) avatar.BeforeAnimation();
             var self = _ports[0].Read();
             ReadPlayerInput(self,pause,shop);
-            if(_drivers[0]==_keyboard && self.CanStartShot && _keyboard.PredictPress)
-            {
-                var gun=_catalog.Find<WeaponDefinition>(self.WeaponId);
-                _avatars[0].PredictTrigger(self.Match.Round,self.Match.Tick+1);_audio.Predict(self,gun && gun.Suppressed,gun?gun.Class:WeaponClass.Rifle);
-            }
+            if (_drivers[0] == _keyboard) PredictTrigger(self);
             if (_match.IsPaused || _match.Public.Phase == RoundPhase.Finished) return;
             const double fixedStep = 1d / MatchRules.TickRate;
             // Loading and focus changes can yield a frame several seconds long. Keep only the playable catch-up window.
-            if (!_discardFrameTime) _time = Math.Min(8 * fixedStep, _time + Time.unscaledDeltaTime);
+            _time += Time.unscaledDeltaTime;
             _discardFrameTime = false;
-            for (int steps = 0; _time >= fixedStep && steps < 8; steps++)
+            for (int steps = 0; _time >= fixedStep && steps < MaxFrameTicks; steps++)
             {
                 _time -= fixedStep;
                 _remote?.Poll(_ports[_remoteSeat].Read());
@@ -679,11 +1027,31 @@ namespace AnimeCS.Play
                     var driver=i==_remoteSeat && _remote!=null && _remote.Connected ? _remote.Input : _drivers[i];
                     _ports[i].Submit(view.Match.Tick + 1, driver.Decide(view));
                 }
+                int round = _match.Public.Round;
                 _match.Step();
+                if (_match.Public.Round != round)
+                {
+                    ResetFrameClock();
+                    SettleSpawnFeet();
+                    _keyboard.SyncRound(_ports[0].Read());
+                    _entry = StartCoroutine(WarmRound());
+                }
                 ObserveRound(_match.Public);
                 if(_remote!=null && (_match.Public.Tick&1)==0)_remote.Publish(_ports[_remoteSeat].Read());
             }
             Draw();
+        }
+
+        private void PredictTrigger(in SeatView seat)
+        {
+            bool pressed = _keyboard.PredictPress;
+            if (!pressed && !_keyboard.PredictHeld) return;
+            var gun = _catalog.Find<WeaponDefinition>(seat.WeaponId);
+            if (!gun || gun.Class == WeaponClass.Knife || !pressed && !gun.Automatic) return;
+            if (_online != null && !_online.CanPredictShot) return;
+            var window = _online != null ? _online.ShotWindow : new ShotInputWindow { Tick = seat.Match.Tick + 1 };
+            if (_audio.Predict(seat, gun, pressed, window))
+                _avatars[seat.Seat].PredictTrigger(seat.Match.Round, window.Tick);
         }
 
         private bool MenuOpen => _online!=null ? _onlineMenu : _match!=null && _match.IsPaused;
@@ -697,6 +1065,13 @@ namespace AnimeCS.Play
 
         private void ReadPlayerInput(in SeatView self,bool pause,bool shop)
         {
+            if (_online != null && _onlineClockRound != self.Match.Round)
+            {
+                if (_cameraRound > 0 && _cameraRound != self.Match.Round) _entry = StartCoroutine(WarmRound());
+                _onlineClockRound = self.Match.Round;
+                _onlineRenderTick = self.Match.Tick;
+                ResetFrameClock();
+            }
             if (pause && _hud.ShopOpen && !MenuOpen) _hud.ToggleShop();
             else if (pause) TogglePause();
             else if (shop && !MenuOpen && self.CanBuy) _hud.ToggleShop();
@@ -708,7 +1083,7 @@ namespace AnimeCS.Play
             var mouse=Mouse.current;
             if (playing && self.Health > 0 && !_keyboard.Shopping)
             {
-                if (Keyboard.current?.vKey.wasPressedThisFrame == true) SetThirdPerson(!ThirdPerson);
+                if (Keyboard.current?.vKey.wasPressedThisFrame == true) TogglePerspective();
                 if (ThirdPerson && mouse != null)
                     _characterCamera.Orbit(mouse.delta.ReadValue() * Sensitivity, OrbitWheelSteps(mouse.scroll.ReadValue().y));
             }
@@ -720,15 +1095,29 @@ namespace AnimeCS.Play
                 if (direction!=0) Player.WatchTeam(direction);
             }
             _keyboard.Sample(playing && self.Health>0,playing && !ThirdPerson && (!_keyboard.Shopping || _keyboard.ShopLook),Mathf.Max(1f,self.Magnification));
+            if (_keyboard.ChangesHeldItem(self)) _audio.CancelReload(self);
         }
+
+        private void TogglePerspective() => SetThirdPerson(!ThirdPerson);
 
         public void SetThirdPerson(bool enabled)
         {
-            if (_characterCamera == null || enabled && (!Ready || InLobby || Player.Read().Health <= 0)) return;
+            if (_characterCamera == null || enabled && (!Ready || _match?.Mode != MatchMode.AimPractice || Player.Read().Health <= 0)) return;
             if (enabled == ThirdPerson) return;
             _characterCamera.SetThirdPerson(enabled, enabled ? Player.Read().Yaw : 0);
+            if (enabled)
+            {
+                _viewmodel?.Disable();
+                _baseFov = _camera.fieldOfView;
+                _characterCamera.Orbit(Vector2.zero, -.5f);
+            }
             _keyboard.Orbiting = enabled;
             _keyboard.ResetPointer();
+            if (Ready)
+            {
+                if (_online != null) RenderOnline();
+                else Draw();
+            }
         }
 
         private bool Orbiting(in SeatView watched) => ThirdPerson && watched.Seat >= 0 && watched.Seat == Player.Read().Seat;
@@ -748,11 +1137,11 @@ namespace AnimeCS.Play
                 _hudSeats[i]=_ports[i].Read();
                 _avatars[i].Present(_hudSeats[i],watched.Seat==i && !orbit,alpha);
             }
-            _world.SetLocalView(!publicOnly && watched.Seat==0 && _drivers[0]==_keyboard ? _actors[0].RenderEye(alpha) : (Vector3?)null);
+            _world.SetLocalView(!publicOnly && !orbit && watched.Seat==0 && _drivers[0]==_keyboard ? _camera.transform.position : (Vector3?)null);
             DrawWorld(_match,publicOnly,_match.Public.Tick+alpha);
             _hud.Present(self,watched,_hudSeats,movingTargets:_match.MovingTargets);
             UpdatePointer();
-            _audio.Present(watched,_world);
+            _audio.Present(watched, _world, alpha);
         }
 
         private void PositionCamera(in SeatView watched,Vector3 eye,bool mouseLook,float alpha)
@@ -761,16 +1150,60 @@ namespace AnimeCS.Play
             bool orbit = Orbiting(watched);
             if (publicOnly) _camera.cullingMask = 0;
             float power = publicOnly || orbit ? 1f : Mathf.Max(1f,watched.Magnification);
-            float worldFov=2f*Mathf.Atan(Mathf.Tan(_matchFov*Mathf.Deg2Rad*.5f)/power)*Mathf.Rad2Deg;
-            if(!Mathf.Approximately(_camera.fieldOfView,worldFov))_camera.fieldOfView=worldFov;
+            float dt = Time.unscaledDeltaTime;
+            bool reset = _cameraSeat != watched.Seat || _cameraRound != watched.Match.Round;
+            _cameraSeat = watched.Seat;
+            _cameraRound = watched.Match.Round;
+            float targetFov = orbit ? OrbitFov : 2f * Mathf.Atan(Mathf.Tan(CombatFov * Mathf.Deg2Rad * .5f) / power) * Mathf.Rad2Deg;
+            if (reset)
+            {
+                _characterCamera.ResetEye();
+                _gaitAngles = Vector3.zero;
+                _gaitPhase = 0f;
+                _baseFov = targetFov;
+            }
+            _baseFov = Mathf.Lerp(_baseFov, targetFov, 1f - Mathf.Exp(-16f * dt));
+            if (Mathf.Abs(_baseFov - targetFov) < .01f) _baseFov = targetFov;
+            _camera.fieldOfView = _baseFov;
+            if (orbit) eye -= Vector3.up * .12f;
+            else if (!publicOnly)
+            {
+                float feet = _online == null ? _actors[watched.Seat].RenderFeet(alpha).y : watched.Position.y;
+                eye = _characterCamera.SmoothEye(eye, feet, watched.Motion.Grounded, dt);
+            }
             if (!publicOnly)
             {
-                float elapsed=(watched.Match.Tick+alpha-watched.LastShotTick)*SeatMovement.StepTime;
-                float kick=1-Mathf.Clamp01(elapsed/.12f);
-                _keyboard.SetViewKick(mouseLook && _online==null && watched.Held!=HeldSlot.Knife ? _presentation.cameraKickDegrees*kick*kick/Mathf.Max(1f,watched.Magnification):0);
-                _characterCamera.Present(eye, mouseLook ? _keyboard.ViewYaw : watched.Yaw,
-                    mouseLook ? _keyboard.ViewPitch : watched.Pitch, _actors[watched.Seat].transform, _cameraMask, orbit);
+                float pitch = mouseLook ? _keyboard.ViewPitch : watched.Pitch;
+                if (mouseLook && !orbit && watched.Held != HeldSlot.Knife && watched.LastShotTick >= 0)
+                {
+                    float elapsed = (watched.Match.Tick + alpha - watched.LastShotTick) * SeatMovement.StepTime;
+                    float kick = 1f - Mathf.Clamp01(elapsed / .12f);
+                    pitch = Mathf.Clamp(pitch + _presentation.cameraKickDegrees * kick * kick / power, -82f, 82f);
+                }
+                float yaw = mouseLook ? _keyboard.ViewYaw : watched.Yaw;
+                if (!orbit) _avatars[watched.Seat].SetViewingAngles(yaw, pitch);
+                _characterCamera.Present(eye, yaw, pitch, _actors[watched.Seat].transform, _cameraMask, orbit,
+                    Gait(watched, dt, orbit ? 0f : 1f / power));
             }
+        }
+
+        private Vector3 Gait(in SeatView seat, float dt, float weight)
+        {
+            var target = Vector3.zero;
+            if (_fps && weight > 0f && seat.Motion.Grounded)
+            {
+                float speed = seat.Motion.Velocity.magnitude;
+                float run = Mathf.InverseLerp(2.5f, 5.6f, speed);
+                _gaitPhase = Mathf.Repeat(_gaitPhase + dt * Mathf.Lerp(1f, 1.5f, run), 1f);
+                var walk = Vector3.Lerp(_fps.CameraRotation(CameraGait.Walk, _gaitPhase),
+                    _fps.CameraRotation(CameraGait.CrouchWalk, _gaitPhase), seat.Motion.Crouch);
+                var moving = Vector3.Lerp(walk * .12f, _fps.CameraRotation(CameraGait.Run, _gaitPhase) * .18f, run);
+                target = Vector3.Lerp(_fps.CameraRotation(CameraGait.Idle, _gaitPhase), moving, Mathf.Clamp01(speed / 2f)) * weight;
+                target.z = Mathf.Clamp(target.z, -.14f, .14f);
+                target = Vector3.ClampMagnitude(target, .24f) * .33f;
+            }
+            _gaitAngles = Vector3.Lerp(_gaitAngles, target, 1f - Mathf.Exp(-18f * dt));
+            return _gaitAngles;
         }
 
         internal void DrawWorld(IMatchWorldView view,bool publicOnly,float frame)
@@ -841,13 +1274,21 @@ namespace AnimeCS.Play
 
         private void OnDestroy()
         {
+            ReleaseCharacterMips();
+            _viewmodel?.Dispose();
             RenderPipelineManager.endCameraRendering -= OnMatchCameraRendered;
+            if (_viewmodelShadowProfile)
+            {
+                foreach (var effect in _viewmodelShadowProfile.components) Destroy(effect);
+                Destroy(_viewmodelShadowProfile);
+            }
             if (_matchProfile)
             {
                 foreach (var effect in _matchProfile.components) Destroy(effect);
                 Destroy(_matchProfile);
             }
             ReleaseRenderReview();
+            _preview?.Dispose();
             if (_lobby != null)
             {
                 _lobby.CancelPointerInteraction();
@@ -869,6 +1310,7 @@ namespace AnimeCS.Play
                 _hud.LobbyRequested -= ReturnToLobby;
                 _hud.EndRoomRequested -= EndOnlineRoom;
                 _hud.TargetMotionRequested -= ToggleTargetMotion;
+                _hud.PerspectiveRequested -= TogglePerspective;
             }
             Account?.Dispose();
             if(_navigation.valid)_navigation.Remove();

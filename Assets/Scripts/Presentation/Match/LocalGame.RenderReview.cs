@@ -10,12 +10,14 @@ namespace AnimeCS.Play
         private int _reviewPreviousMask;
         private CameraClearFlags _reviewPreviousClearFlags;
         private LayerMask _reviewPreviousVolumeMask;
-        private bool _reviewPreviousPostProcessing;
+        private bool _reviewPreviousPostProcessing, _reviewSunWasEnabled;
 
-        private void OpenRenderReview()
+        internal void OpenRenderReview()
         {
             if (!InLobby || _preparing || _queuedStart || _changingMap || _renderReview != null) return;
             _renderReview = new RenderReviewScreen(_document.rootVisualElement, _catalog, _presentation, CloseRenderReview, GraphicsOptions);
+            _reviewSunWasEnabled = _sceneSun && _sceneSun.enabled;
+            if (_sceneSun) _sceneSun.enabled = false;
             _preview.Hide();
             _reviewPreviousMask = _camera.cullingMask;
             _reviewPreviousClearFlags = _camera.clearFlags;
@@ -44,6 +46,7 @@ namespace AnimeCS.Play
             if (_renderReview == null) return;
             _renderReview.Dispose();
             _renderReview = null;
+            if (_sceneSun) _sceneSun.enabled = _reviewSunWasEnabled;
             if (_camera)
             {
                 _camera.cullingMask = _reviewPreviousMask;

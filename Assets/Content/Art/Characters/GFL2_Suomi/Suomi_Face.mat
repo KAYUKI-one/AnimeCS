@@ -155,7 +155,7 @@ Material:
     - _NoseSpecMax: 0.55
     - _NoseSpecMin: 0.05
     - _NoseSpecSlider: 0
-    - _Occlusion: 0.2
+    - _Occlusion: 0.85
     - _OcclusionStrength: 1
     - _OutLineNormalSource: 0
     - _OutlineClampScale: 0.65

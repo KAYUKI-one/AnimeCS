@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using AnimeCS.Content;
 using AnimeCS.Match;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace AnimeCS.Play
 {
@@ -30,6 +32,12 @@ namespace AnimeCS.Play
         private readonly MaterialPropertyBlock _backdropProperties;
         private static readonly int Workbench = Shader.PropertyToID("_Workbench");
         private readonly Camera _camera;
+        private readonly Volume _volume;
+        private readonly VolumeProfile _profile;
+        private readonly Light _sceneSun;
+        private Quaternion _sunRotation;
+        private Color _sunColor;
+        private float _sunIntensity, _sunDiameter;
         private readonly MatchPresentation _style;
         private readonly ContentCatalog _catalog;
         private readonly float _matchFov, _matchFar;
@@ -44,12 +52,28 @@ namespace AnimeCS.Play
         private LobbyMember _sample;
         public int Count => _party.Count;
 
-        public LobbyPreview(Transform owner, Camera camera, MatchPresentation style, ContentCatalog catalog)
+        public LobbyPreview(Transform owner, Camera camera, MatchPresentation style, ContentCatalog catalog, Light sceneSun)
         {
             _camera = camera; _style = style; _catalog = catalog;
+            _sceneSun = sceneSun;
             _matchFov = camera.fieldOfView; _matchFar = camera.farClipPlane;
             _stage = AppearancePresenter.NewRoot("队伍大厅",owner);
             _stage.transform.position = new Vector3(2000, 0, 0);
+            _stage.layer = owner.gameObject.layer;
+            _volume = _stage.AddComponent<Volume>();
+            _volume.enabled = false;
+            _volume.isGlobal = true;
+            _volume.priority = 20f;
+            _volume.sharedProfile = style.renderReviewGrade;
+            _profile = _volume.profile;
+            if (!_profile.TryGet<VisualSky>(out var sky)) sky = _profile.Add<VisualSky>(true);
+            sky.skyType.Override(SkyType.Gradient);
+            if (!_profile.TryGet<GradientSky>(out var gradient)) gradient = _profile.Add<GradientSky>(true);
+            gradient.skyIntensityMode.Override(SkyIntensityMode.Exposure);
+            gradient.exposure.Override(-.52f);
+            gradient.top.Override(new Color(.64f, .78f, .87f));
+            gradient.middle.Override(new Color(.87f, .84f, .78f));
+            gradient.bottom.Override(new Color(.67f, .63f, .58f));
             if (style.lobbyBackdrop)
             {
                 _backdrop = CreatePlane("晴空中庭背景", _stage.transform, style.lobbyBackdrop);
@@ -59,9 +83,42 @@ namespace AnimeCS.Play
             else if (style.lobbySet) AppearancePresenter.AddVisual(style.lobbySet,_stage.transform,Vector3.zero);
             _members = new GameObject("Party").transform;
             _members.SetParent(_stage.transform, false);
-            Light("人物主光", new Vector3(-2.0f,3.0f,2.3f), new Color(1,.90f,.78f), 8,9);
-            Light("人物补光", new Vector3(2.4f,2.0f,2.6f), new Color(.73f,.86f,1), 5,9);
-            Light("背景轮廓光",new Vector3(.4f,2.6f,-2.3f),new Color(.55f,.83f,.91f),7,10);
+            Light("人物补光", new Vector3(2.4f,2.0f,2.6f), new Color(.88f,.93f,1), 1.22f,9, .09f,.12f);
+            Light("背景轮廓光",new Vector3(.4f,2.6f,-2.3f),new Color(.86f,.92f,1),1.55f,10, 0f,1f);
+        }
+
+        internal void SetLighting(bool active)
+        {
+            if (_volume.enabled == active) return;
+            _volume.enabled = active;
+            if (!_sceneSun) return;
+            var lightData = _sceneSun.GetUniversalAdditionalLightData();
+            if (active)
+            {
+                _sunRotation = _sceneSun.transform.rotation;
+                _sunColor = _sceneSun.color;
+                _sunIntensity = _sceneSun.intensity;
+                _sunDiameter = lightData.angularDiameter;
+                _sceneSun.transform.rotation = Quaternion.Euler(30f, 146f, 0f);
+                _sceneSun.color = new Color(1f, .985f, .965f);
+                _sceneSun.intensity = 1.52f;
+                lightData.angularDiameter = 2.2f;
+            }
+            else
+            {
+                _sceneSun.transform.rotation = _sunRotation;
+                _sceneSun.color = _sunColor;
+                _sceneSun.intensity = _sunIntensity;
+                lightData.angularDiameter = _sunDiameter;
+            }
+        }
+
+        internal void Dispose()
+        {
+            if (_volume) SetLighting(false);
+            if (!_profile) return;
+            foreach (var effect in _profile.components) UnityEngine.Object.Destroy(effect);
+            UnityEngine.Object.Destroy(_profile);
         }
 
         static Transform CreatePlane(string name,Transform parent,Material material)
@@ -99,18 +156,23 @@ namespace AnimeCS.Play
             return point.z>0;
         }
 
-        private void Light(string name, Vector3 position, Color color, float intensity, float range)
+        private void Light(string name, Vector3 position, Color color, float intensity, float range, float diffuse, float rim)
         {
             var lamp = new GameObject(name).AddComponent<Light>();
             lamp.transform.SetParent(_stage.transform,false);
             lamp.transform.localPosition = position;
             lamp.type = LightType.Point; lamp.color=color; lamp.intensity=intensity; lamp.range=range;
+            var data = lamp.GetUniversalAdditionalLightData();
+            data.baseContribution = diffuse;
+            data.rimContribution = rim;
+            data.outlineContribution = 0f;
         }
 
         public void Show(LobbyMember self, IReadOnlyList<LobbyMember> teammates)
         {
             ClearItem();
             _stage.SetActive(true);
+            SetLighting(true);
             int count = 1 + Mathf.Min(MatchFormat.TeamSize - 1, teammates.Count);
             for (int i=_party.Count-1; i>=count; i--)
             { AppearancePresenter.Retire(_party[i].root); _party.RemoveAt(i); }
@@ -140,7 +202,11 @@ namespace AnimeCS.Play
             _sleeves=AppearancePresenter.NewRoot("衣柜第一人称",_camera.transform);
             var model=AppearancePresenter.AddVisual(outfit.ViewRig,_sleeves.transform,Vector3.down*1.60f);
             _hands=model ? new CharacterRig(model,outfit.Character) : null;
-            if(model)WearablePresenter.Apply(_catalog,member.worn,outfit,true,model,_hands);
+            if(model)
+            {
+                WearablePresenter.Apply(_catalog,member.worn,outfit,true,model,_hands);
+                _hands.RefreshFaceLighting();
+            }
             else AppearancePresenter.AddVisual(outfit.ViewArms(self.gun?.Class==WeaponClass.Pistol),_sleeves.transform,Vector3.zero);
             _held=self.gun ? AppearancePresenter.MountGun(_sleeves.transform,new Vector3(.18f,-.19f,.39f),self.gun,_catalog.Find<WeaponSkinDefinition>(member.skinId),true).transform : null;
             _sleeves.SetActive(true);
@@ -188,6 +254,7 @@ namespace AnimeCS.Play
 
         public void Hide()
         {
+            SetLighting(false);
             ClearItem();SetInspection(false);_stage.SetActive(false); _camera.fieldOfView=_matchFov; _camera.farClipPlane=_matchFar;
         }
 
@@ -264,6 +331,7 @@ namespace AnimeCS.Play
                 secondaryMotionProfile:_style.secondaryMotion);
             WearablePresenter.Apply(_catalog,member.worn,outfit,false,body,rig);
             rig.BindClothing(AppearancePresenter.AddVisual(outfit.Model,root.transform,Vector3.zero));
+            rig.RefreshFaceLighting();
             Transform mount = null;
             if (gun)
             {

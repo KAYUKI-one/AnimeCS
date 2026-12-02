@@ -6,7 +6,7 @@ namespace AnimeCS.Play
 {
     internal sealed class AimReticle : VisualElement
     {
-        private float _gap=1.6f;
+        private float _gap=1.6f, _target=1.6f;
         internal AimReticle()
         {
             pickingMode=PickingMode.Ignore;
@@ -14,14 +14,20 @@ namespace AnimeCS.Play
             style.left=style.top=-12;
             style.width=style.height=24;
             generateVisualContent+=Draw;
+            schedule.Execute(Advance).Every(0);
         }
 
         internal void SetMotion(in MotionContact motion,float fullSpeed)
         {
             float fraction=motion.Velocity.magnitude/Mathf.Max(.1f,fullSpeed);
-            float next=1.6f+(motion.Grounded?Mathf.InverseLerp(.34f,1f,fraction):1f)*3f;
-            if(Mathf.Abs(next-_gap)<.1f)return;
-            _gap=next;MarkDirtyRepaint();
+            _target = 1.6f + (motion.Grounded ? Mathf.InverseLerp(.34f, 1f, fraction) : 1f) * 3f;
+        }
+
+        private void Advance()
+        {
+            if (Mathf.Abs(_target - _gap) < .001f) return;
+            _gap = Mathf.Lerp(_gap, _target, 1f - Mathf.Exp(-18f * Time.unscaledDeltaTime));
+            MarkDirtyRepaint();
         }
 
         private void Draw(MeshGenerationContext context)

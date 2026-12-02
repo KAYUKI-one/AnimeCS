@@ -86,9 +86,12 @@ namespace AnimeCS.Match
     }
 
     public enum SoundKind { Step, Gun, Utility, EchoTail, Objective, DevicePulse, DeviceBurst }
+    public enum FootstepSurface : byte { Default, Concrete, Stone, Metal, Wood }
     public struct SoundClue
     {
         public SoundKind Kind;
+        public FootstepSurface Surface;
+        public float? StepGain; // Listener-specific mix. Older snapshots carry no gain.
         public WeaponClass WeaponClass;
         public MeleeAction Melee;
         public string ItemId;

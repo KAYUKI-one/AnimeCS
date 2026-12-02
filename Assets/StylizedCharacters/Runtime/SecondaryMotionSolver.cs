@@ -257,6 +257,8 @@ namespace StylizedCharacters
         private readonly List<PlaneContact> _planes;
         private readonly List<RadialLimit> _radials;
         private readonly SkirtLiftDriver _skirtLift;
+        private readonly Transform _characterRoot;
+        private Vector3 _oldRootPosition, _newRootPosition, _simulatedRootPosition;
         private float _accumulator, _age;
 
         internal SecondaryMotionSolver(List<Joint> joints, List<Contact> contacts, List<PlaneContact> planes = null,
@@ -267,6 +269,7 @@ namespace StylizedCharacters
             _planes = planes ?? new List<PlaneContact>(0);
             _radials = radials ?? new List<RadialLimit>(0);
             _skirtLift = skirtLift;
+            _characterRoot = joints[0].Spring.GetComponentInParent<Animator>().transform;
             CalibrateRestPose();
         }
 
@@ -299,6 +302,7 @@ namespace StylizedCharacters
         internal void Reset(bool preservePose)
         {
             _age = _accumulator = 0;
+            _settled = false;
             foreach (var joint in _joints)
             {
                 if (!preservePose) joint.Displayed = Quaternion.identity;
@@ -311,6 +315,23 @@ namespace StylizedCharacters
                 joint.Velocity = Vector3.zero;
                 joint.Previous = joint.Solved = joint.Displayed;
                 joint.Spring.SetExternalPoseTip(joint.Tip);
+            }
+        }
+
+        // Distant garments follow the animated skeleton without collision projection. A settled
+        // rig needs no more transform writes until the camera returns or the actor is reset.
+        private bool _settled;
+        internal void Relax(float elapsed)
+        {
+            if (_settled) return;
+            _settled = true;
+            float turn = 100f * elapsed;
+            foreach (var joint in _joints)
+            {
+                joint.Displayed = Quaternion.RotateTowards(joint.Displayed, Quaternion.identity, turn);
+                joint.Spring.transform.localRotation = joint.Rest * joint.Displayed;
+                joint.Spring.SetExternalPoseTip(joint.DisplayedTip);
+                if (joint.Displayed != Quaternion.identity) _settled = false;
             }
         }
 
@@ -359,6 +380,10 @@ namespace StylizedCharacters
 
         private void Capture(bool reset)
         {
+            var rootPosition = _characterRoot.position;
+            _oldRootPosition = reset ? rootPosition : _newRootPosition;
+            _newRootPosition = rootPosition;
+            if (reset) _simulatedRootPosition = rootPosition;
             foreach (var contact in _contacts) contact.Capture(reset);
             foreach (var plane in _planes) plane.Capture(reset);
             foreach (var radial in _radials) radial.Capture(reset);
@@ -386,6 +411,10 @@ namespace StylizedCharacters
         private void Simulate(float step, float fraction, int iterations, Vector3 gravity, float weight)
         {
             Sample(fraction);
+            var rootPosition = Vector3.LerpUnclamped(_oldRootPosition, _newRootPosition, fraction);
+            var horizontalRootDelta = rootPosition - _simulatedRootPosition;
+            horizontalRootDelta.y = 0f;
+            _simulatedRootPosition = rootPosition;
             foreach (var joint in _joints)
             {
                 var parent = joint.Parent >= 0 ? _joints[joint.Parent].Frame : Blend(joint.OldParent, joint.NewParent, fraction);
@@ -408,7 +437,16 @@ namespace StylizedCharacters
                 float retention = Mathf.Pow(1 - spring.dampingAt60Hz, step * 60f);
                 // KawaiiPhysics WorldDamping: softly damp sudden root-space displacement impulses so turns stay smooth & weighty.
                 var rawInertial = joint.Tip - carried;
-                var inertial = Vector3.ClampMagnitude(rawInertial * 0.72f, travel) * spring.inertia;
+                const float worldDamping = 0.72f;
+                var inertial = Vector3.ClampMagnitude(rawInertial * worldDamping, travel);
+                if (joint.IsSkirt)
+                {
+                    // Compare the capped impulses in moving and stationary root frames, even during a fast strafe.
+                    var rootRelative = Vector3.ClampMagnitude((rawInertial + horizontalRootDelta) * worldDamping, travel);
+                    inertial.x = Mathf.LerpUnclamped(rootRelative.x, inertial.x, .4f);
+                    inertial.z = Mathf.LerpUnclamped(rootRelative.z, inertial.z, .4f);
+                }
+                inertial *= spring.inertia;
                 var forces = (gravity * weight + spring.stiffness * (restTip - carried)) * (step * step);
                 var predicted = carried + Vector3.ClampMagnitude(joint.Velocity * retention + inertial * weight + forces, travel);
                 float neighborPull = joint.IsHair ? 0.14f : 0.16f;
@@ -429,8 +467,9 @@ namespace StylizedCharacters
                     if (lift > 0.001f)
                     {
                         var outward = joint.Radial != null ? joint.Radial.OutwardDirection(restTip) : _skirtLift.HipsForward;
-                        predicted += (outward * 0.88f + _skirtLift.HipsUp * 0.24f) *
-                            (lift * joint.FrontSectorWeight * 0.042f * weight);
+                        // Subtle forward clearance only — let gravity keep the skirt hem draped naturally instead of flaring upward.
+                        predicted += (outward * 0.95f + _skirtLift.HipsUp * 0.05f) *
+                            (lift * joint.FrontSectorWeight * 0.012f * weight);
                     }
                 }
                 var aim = Aim(unscaledFrame.inverse, tip, predicted, joint.Solved);
@@ -461,9 +500,16 @@ namespace StylizedCharacters
             if (joint.Reach > 1e-5f)
                 maxTurn = Mathf.Min(maxTurn, Mathf.Rad2Deg * joint.Settings.travelSpeed * elapsed / joint.Reach);
             float swing = joint.Settings.swingDegrees;
-            // Free inertial motion obeys the calm swing cap; active body-collider push-outs get extra angular headroom
-            // (KawaiiPhysics pattern) so front skirts glide smoothly over kicking thighs during running instead of clipping!
-            float collisionSwing = joint.IsSkirt ? Mathf.Max(swing * 2.15f, 54f) : Mathf.Max(swing * 1.25f, swing + 6f);
+            float collisionSwing;
+            if (joint.IsSkirt)
+            {
+                // Divide the angular allowance along a chain so several small bends still drape.
+                float chainShare = 1f / (1f + .35f * joint.DepthFromRoot);
+                collisionSwing = Mathf.Lerp(Mathf.Min(swing * 1.05f, 13f), Mathf.Min(swing * 1.25f, 20f),
+                    joint.FrontSectorWeight) * chainShare;
+                swing = Mathf.Min(swing, collisionSwing * .85f);
+            }
+            else collisionSwing = Mathf.Max(swing * 1.25f, swing + 6f);
             Quaternion Limit(Quaternion target, float swingLimit) => Quaternion.RotateTowards(previous,
                 Quaternion.RotateTowards(Quaternion.identity, target, swingLimit), maxTurn);
             var rotation = Limit(aim, swing);
@@ -526,11 +572,6 @@ namespace StylizedCharacters
                 if (hits == 0 || depth < 1e-10f || weight <= 0) break;
                 float maxPushLen = Mathf.Sqrt(maxSingleSq) * 1.04f;
                 var blendedPush = Vector3.ClampMagnitude(pushSum, maxPushLen);
-                if (joint.IsSkirt && joint.Radial != null)
-                {
-                    float redirectedUp = Mathf.Max(0f, blendedPush.y) * 0.22f;
-                    blendedPush += (joint.Radial.OutwardDirection(tip) - Vector3.up) * redirectedUp;
-                }
                 if (contactNormal.sqrMagnitude < 1e-6f && blendedPush.sqrMagnitude > 1e-10f)
                     contactNormal = blendedPush.normalized;
                 // Damped 0.88x projection with collision swing headroom cleanly clears kicking thighs with zero bounce!

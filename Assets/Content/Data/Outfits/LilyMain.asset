@@ -25,5 +25,11 @@ MonoBehaviour:
   _included: 1
   _bodyRegions: []
   _viewRegions: []
+  _firstPersonMeshes:
+  - source: {fileID: 3239768516257978206, guid: f5a825d2f56216e46bbfea389304dcbd, type: 3}
+    arms: {fileID: 4300000, guid: d32f7dad337aceb42b9e4d48348d826b, type: 2}
+    lowerBody: {fileID: 4300000, guid: dc500ac1b8c29d645a0eacff0692d51b, type: 2}
+    armSlots: 040000000500000006000000070000000c0000000d0000000e000000
+    lowerBodySlots: 04000000050000000600000007000000090000000f000000
   _hiddenRegion: {fileID: 0}
   _stanceController: {fileID: 0}

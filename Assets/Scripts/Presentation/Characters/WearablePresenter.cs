@@ -6,7 +6,8 @@ namespace AnimeCS.Play
 {
     internal static class WearablePresenter
     {
-        internal static void Apply(ContentCatalog catalog,WornItems worn,OutfitDefinition outfit,bool view,GameObject body,CharacterRig rig,System.Collections.Generic.List<Renderer> localWearables=null)
+        internal static void Apply(ContentCatalog catalog,WornItems worn,OutfitDefinition outfit,bool view,GameObject body,CharacterRig rig,
+            System.Collections.Generic.List<Renderer> localWearables=null, System.Collections.Generic.List<Renderer> localGloves=null)
         {
             if (!outfit || !body) return;
             var choices=new WearableDefinition[5];
@@ -21,7 +22,9 @@ namespace AnimeCS.Play
                 if(anchor)
                 {
                     var garment=AppearancePresenter.AddVisual(model,anchor,slot==WearSlot.Headwear?outfit.Character.HeadwearOffset:Vector3.zero);rig.BindClothing(garment);
-                    if(localWearables!=null && (slot==WearSlot.Bottom || slot==WearSlot.Shoes || slot==WearSlot.Gloves))
+                    if (slot == WearSlot.Gloves && localGloves != null)
+                        localGloves.AddRange(garment.GetComponentsInChildren<Renderer>(true));
+                    else if(localWearables!=null && (slot==WearSlot.Bottom || slot==WearSlot.Shoes || slot==WearSlot.Gloves))
                         localWearables.AddRange(garment.GetComponentsInChildren<Renderer>(true));
                     foreach(var anim in garment.GetComponentsInChildren<Animator>(true))anim.enabled=false;
                     foreach(var skin in garment.GetComponentsInChildren<SkinnedMeshRenderer>(true)){skin.updateWhenOffscreen=view;if(view)skin.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;}

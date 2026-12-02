@@ -16,6 +16,7 @@ namespace AnimeCS.Play
         private readonly Vector3[] _corners=new Vector3[192];
         private int _corner,_cornerCount,_replan;
         private Vector3 _lastGoal;
+        private int _firstRouteTick = -1;
         private int _round, _waypoint, _target = -1, _readyTick, _buyStep;
         private float _error;
         private int _heardTick = -1, _listenUntil;
@@ -36,6 +37,7 @@ namespace AnimeCS.Play
             {
                 _round = view.Match.Round; _waypoint = _buyStep = 0; _target = -1;
                 _cornerCount=_replan=0;
+                _firstRouteTick = -1;
                 _site = (view.Seat + _round) % 2 == 0 ? Site.A : Site.B;
             }
             if (view.Health <= 0) return input;
@@ -127,6 +129,8 @@ namespace AnimeCS.Play
         }
         private Vector3 Waypoint(Vector3 from,Vector3 goal,int tick,int seat)
         {
+            if (_firstRouteTick < 0) _firstRouteTick = tick + MatchRules.Ticks(seat * .08f);
+            if (tick < _firstRouteTick) return from;
             if(tick>=_replan || (goal-_lastGoal).sqrMagnitude>1)
             {
                 _lastGoal=goal;_replan=tick+MatchRules.Ticks(_tuning.repathSeconds)+seat;_cornerCount=_corner=0;

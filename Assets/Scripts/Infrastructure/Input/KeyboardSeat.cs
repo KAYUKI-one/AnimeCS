@@ -30,10 +30,21 @@ namespace AnimeCS.Play
         private float _yaw, _pitch;
         public float Sensitivity { get; set; } = .1f;
         public float ViewYaw => _yaw;
-        private float _viewKick;
-        internal void SetViewKick(float degrees) => _viewKick=degrees;
-        public float ViewPitch => Mathf.Clamp(_pitch+_viewKick,-82,82);
-        internal bool PredictPress=>_active && !_shopping && !_blockFire && _clicked && !_reload && !_drop && !_switch && !_utility && !_use.IsPressed() && _slot==HeldSlot.Current && _cycle==0;
+        public float ViewPitch => _pitch;
+        internal bool PredictPress => _clicked && CanPredictTrigger;
+        internal bool PredictHeld => _fire.IsPressed() && CanPredictTrigger;
+        private bool CanPredictTrigger => _active && !_shopping && !_blockFire && !_reload && !_drop && !_switch && !_utility && !_use.IsPressed() && _slot==HeldSlot.Current && _cycle==0;
+
+        internal bool ChangesHeldItem(in SeatView seat) => _active && !Shopping &&
+            (_drop || _switch || _cycle != 0 || _slot != HeldSlot.Current && _slot != seat.Held && _slot switch
+            {
+                HeldSlot.Primary => seat.PrimaryId != null,
+                HeldSlot.Sidearm => seat.SidearmId != null,
+                HeldSlot.Knife => seat.KnifeId != null,
+                HeldSlot.Utility => seat.Utilities.Total > 0,
+                HeldSlot.Objective => seat.HasObjective,
+                _ => false
+            });
 
         public KeyboardSeat(InputActionAsset actions)
         {
@@ -153,7 +164,7 @@ namespace AnimeCS.Play
         {
             SyncRound(view);
             var input = _orders.Count > 0 ? _orders.Dequeue() : default;
-            input.Yaw = _yaw; input.Pitch = ViewPitch;
+            input.Yaw = _yaw; input.Pitch = _pitch;
             if (!_active || view.Health <= 0 || view.Match.Paused || view.Match.Phase == RoundPhase.Finished) { ClearEdges(); return input; }
             if (Shopping)
             {

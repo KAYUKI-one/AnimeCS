@@ -427,7 +427,7 @@ Material:
     - _IDMaskPrior7: 0
     - _IDMaskPrior8: 0
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.38
+    - _IndirDiffIntensity: 0.5
     - _IndirDiffUpDirSH: 0.2
     - _IndirSpecCubeWeight: 0.5
     - _IndirSpecIntensity: 0.025
@@ -497,7 +497,7 @@ Material:
     - _NoseSpecMax: 0.55
     - _NoseSpecMin: 0.05
     - _NoseSpecSlider: 0
-    - _Occlusion: 0.2
+    - _Occlusion: 0.85
     - _OffsetFactor: 0
     - _OffsetUnits: 0
     - _OutLineNormalSource: 0
@@ -600,7 +600,7 @@ Material:
     - _ShadowReceive: 0.23
     - _ShadowSmoothNdotL: 0.11
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.74
+    - _ShadowStrength: 0.59
     - _ShadowStrengthMaskLOD: 0
     - _ShiftBackfaceUV: 0
     - _Smoothness: 0.04

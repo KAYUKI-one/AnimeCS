@@ -10,7 +10,7 @@ namespace AnimeCS.Editor
     /// Configures AnimeShowcaseMotions.fbx as Humanoid and generates AnimeShowcase.controller
     /// for graceful anime RPG animations (Idle, Walk, Run, Pose, Crouch) in RenderReviewStage.
     /// </summary>
-    public static class AnimeShowcaseBake
+    public static partial class AnimeShowcaseBake
     {
         public const string MotionsFbxPath = "Assets/Content/Art/Characters/AnimeShowcaseMotions.fbx";
         public const string ControllerPath = "Assets/Resources/AnimeShowcase.controller";
@@ -117,6 +117,7 @@ namespace AnimeCS.Editor
 
             AddBlinkLayer(controller);
             EditorUtility.SetDirty(controller);
+            ApplyFpsLocomotion(loadedClips["AnimeIdle"]);
             AssetDatabase.SaveAssets();
             return controller;
         }

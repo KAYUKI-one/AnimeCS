@@ -86,7 +86,7 @@ Material:
     - _FringeShadowSource: 0
     - _FringeShadowWeight: 0.5
     - _INDIR_CUBEMAP: 0
-    - _IndirDiffIntensity: 0.38
+    - _IndirDiffIntensity: 0.5
     - _IndirDiffUpDirSH: 0.2
     - _IndirSpecCubeWeight: 0.5
     - _IndirSpecIntensity: 0.025
@@ -96,7 +96,7 @@ Material:
     - _NoseSpecMax: 0.55
     - _NoseSpecMin: 0.05
     - _NoseSpecSlider: 0
-    - _Occlusion: 0.2
+    - _Occlusion: 0.85
     - _OutLineNormalSource: 0
     - _OutlineClampScale: 0.65
     - _OutlineDirectLightingOffset: 0.58
@@ -109,7 +109,7 @@ Material:
     - _ShadowOffset: 0.42
     - _ShadowSmoothNdotL: 0.11
     - _ShadowSmoothScene: 0.16
-    - _ShadowStrength: 0.74
+    - _ShadowStrength: 0.59
     - _Smoothness: 0.04
     - _ToonFlagsKeywords: 3
     m_Colors:

@@ -59,5 +59,11 @@ MonoBehaviour:
     - {fileID: 2100000, guid: 1ec598280c844be4ead7a1350dee4bb0, type: 2}
     - {fileID: 2100000, guid: 1ec598280c844be4ead7a1350dee4bb0, type: 2}
     slots: 0100000002000000
+  _firstPersonMeshes:
+  - source: {fileID: 4300000, guid: 3a095c256e0483a4d8f78b73f7fc3dd5, type: 2}
+    arms: {fileID: 4300000, guid: 19f6b5dfc9a89a44f8433582113e141c, type: 2}
+    lowerBody: {fileID: 4300000, guid: 377d63f0e069c4045bcda8632747b989, type: 2}
+    armSlots: 07000000080000000a000000
+    lowerBodySlots: 000000000100000002000000
   _hiddenRegion: {fileID: 2100000, guid: 95cc80d7c57e58c489b4230fb9af32f3, type: 2}
   _stanceController: {fileID: 0}

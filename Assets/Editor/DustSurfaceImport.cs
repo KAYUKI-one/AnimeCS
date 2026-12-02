@@ -52,36 +52,100 @@ namespace AnimeCS.Editor
                     var slots=r.sharedMaterials;
                     if(sourceSlots.Length!=slots.Length)continue;
                     bool painted=false;
+                    var urpLit = Shader.Find("Universal Render Pipeline/Lit");
                     for(int i=0;i<slots.Length;i++)
                     {
                         Material mat=sourceSlots[i];
-                        if(!mat || mat.renderQueue>2449 || !table.TryGetValue(mat.name,out var recipe))continue;
-                        if(!library.TryGetValue(mat,out var value))
+                        if(!mat || mat.renderQueue>=3000)continue;
+                        if(mat.renderQueue<=2449 && table.TryGetValue(mat.name,out var recipe))
                         {
-                            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(mat,out string _,out long id);
-                            string path=Materials+"/"+recipe.name+"_"+id+".mat";
-                            value=AssetDatabase.LoadAssetAtPath<Material>(path);
-                            if(!value){value=new Material(shader);AssetDatabase.CreateAsset(value,path);}
-                            value.shader=shader;
-                            var tint=mat.HasProperty("baseColorFactor")?mat.GetColor("baseColorFactor"):Color.white;
-                            value.SetColor("_BaseTint",tint*Tint(recipe.baseTint));
-                            bool layered=recipe.blendMode>=0;
-                            value.SetFloat("_Layered",layered?1:0);
-                            if(layered)value.EnableKeyword("_PAINTED");else value.DisableKeyword("_PAINTED");
-                            value.SetFloat("_MetalFactor",string.IsNullOrEmpty(recipe.orm)?0f:mat.HasProperty("metallicFactor")?mat.GetFloat("metallicFactor"):1f);
-                            value.SetFloat("_RoughFactor",mat.HasProperty("roughnessFactor")?mat.GetFloat("roughnessFactor"):1f);
-                            if(layered)value.SetColor("_LayerTint",tint*Tint(recipe.layerTint));
-                            Bind(value,"_BaseMap",recipe.baseMap);Bind(value,"_BumpMap",recipe.normal);
-                            Bind(value,"_ORM",recipe.orm);Bind(value,"_Layer",recipe.layer);
-                            Bind(value,"_LayerSurface",recipe.surface);Bind(value,"_BlendMask",recipe.mask);
-                            value.SetFloat("_PaintMode",recipe.blendMode);value.SetFloat("_Softness",recipe.softness);
-                            if(layered)
+                            if(!library.TryGetValue(mat,out var value))
                             {
-                                TransformUV(value,"Color",recipe.colorUV);TransformUV(value,"Normal",recipe.normalUV);TransformUV(value,"Mask",recipe.maskUV);
+                                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(mat,out string _,out long id);
+                                string path=Materials+"/"+recipe.name+"_"+id+".mat";
+                                value=AssetDatabase.LoadAssetAtPath<Material>(path);
+                                if(!value){value=new Material(shader);AssetDatabase.CreateAsset(value,path);}
+                                value.shader=shader;
+                                var tint=mat.HasProperty("baseColorFactor")?mat.GetColor("baseColorFactor"):Color.white;
+                                value.SetColor("_BaseTint",tint*Tint(recipe.baseTint));
+                                bool layered=recipe.blendMode>=0;
+                                value.SetFloat("_Layered",layered?1:0);
+                                if(layered)value.EnableKeyword("_PAINTED");else value.DisableKeyword("_PAINTED");
+                                value.SetFloat("_MetalFactor",string.IsNullOrEmpty(recipe.orm)?0f:mat.HasProperty("metallicFactor")?mat.GetFloat("metallicFactor"):1f);
+                                value.SetFloat("_RoughFactor",mat.HasProperty("roughnessFactor")?mat.GetFloat("roughnessFactor"):1f);
+                                if(layered)value.SetColor("_LayerTint",tint*Tint(recipe.layerTint));
+                                Bind(value,"_BaseMap",recipe.baseMap);Bind(value,"_BumpMap",recipe.normal);
+                                Bind(value,"_ORM",recipe.orm);Bind(value,"_Layer",recipe.layer);
+                                Bind(value,"_LayerSurface",recipe.surface);Bind(value,"_BlendMask",recipe.mask);
+                                value.SetFloat("_PaintMode",recipe.blendMode);value.SetFloat("_Softness",recipe.softness);
+                                if(layered)
+                                {
+                                    TransformUV(value,"Color",recipe.colorUV);TransformUV(value,"Normal",recipe.normalUV);TransformUV(value,"Mask",recipe.maskUV);
+                                }
+                                EditorUtility.SetDirty(value);library.Add(mat,value);
                             }
-                            EditorUtility.SetDirty(value);library.Add(mat,value);
+                            slots[i]=value;painted=true;count++;
                         }
-                        slots[i]=value;painted=true;count++;
+                        else if(mat.renderQueue<=2449)
+                        {
+                            // Wrap non-recipe opaque glTF props (e.g. A-Long blue dumpster, concrete barriers, palm trunks)
+                            // into Painted Masonry so DanbaidongRP Deferred never drops their visible geometry!
+                            if(!library.TryGetValue(mat,out var value))
+                            {
+                                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(mat,out string _,out long id);
+                                string safeName=string.IsNullOrEmpty(mat.name)?"DustProp":mat.name;
+                                string path=Materials+"/"+safeName+"_"+id+".mat";
+                                value=AssetDatabase.LoadAssetAtPath<Material>(path);
+                                if(!value){value=new Material(shader);AssetDatabase.CreateAsset(value,path);}
+                                value.shader=shader;
+                                var tint=mat.HasProperty("baseColorFactor")?mat.GetColor("baseColorFactor")
+                                    :mat.HasProperty("_BaseColor")?mat.GetColor("_BaseColor"):Color.white;
+                                value.SetColor("_BaseTint",tint);
+                                value.SetFloat("_Layered",0);
+                                value.DisableKeyword("_PAINTED");
+                                var baseTex=mat.HasProperty("baseColorTexture")?mat.GetTexture("baseColorTexture")
+                                    :mat.HasProperty("_BaseMap")?mat.GetTexture("_BaseMap"):mat.mainTexture;
+                                var normTex=mat.HasProperty("normalTexture")?mat.GetTexture("normalTexture")
+                                    :mat.HasProperty("_BumpMap")?mat.GetTexture("_BumpMap"):null;
+                                var ormTex=mat.HasProperty("metallicRoughnessTexture")?mat.GetTexture("metallicRoughnessTexture"):null;
+                                value.SetTexture("_BaseMap",baseTex);
+                                value.SetTexture("_BumpMap",normTex);
+                                value.SetTexture("_ORM",ormTex);
+                                value.SetFloat("_MetalFactor",ormTex!=null && mat.HasProperty("metallicFactor")?mat.GetFloat("metallicFactor"):0f);
+                                value.SetFloat("_RoughFactor",mat.HasProperty("roughnessFactor")?mat.GetFloat("roughnessFactor"):0.85f);
+                                value.SetFloat("_PaintMode",-1);
+                                value.SetFloat("_Softness",0);
+                                EditorUtility.SetDirty(value);library.Add(mat,value);
+                            }
+                            slots[i]=value;painted=true;count++;
+                        }
+                        else if(urpLit && mat.shader && mat.shader.name.IndexOf("glTF",StringComparison.OrdinalIgnoreCase)>=0)
+                        {
+                            // Convert alpha-tested glTF foliage/grate props (queue 2450..2999) to DanbaidongRP-compatible URP/Lit.
+                            if(!library.TryGetValue(mat,out var value))
+                            {
+                                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(mat,out string _,out long id);
+                                string safeName=string.IsNullOrEmpty(mat.name)?"DustMask":mat.name;
+                                string path=Materials+"/"+safeName+"_"+id+".mat";
+                                value=AssetDatabase.LoadAssetAtPath<Material>(path);
+                                if(!value){value=new Material(urpLit);AssetDatabase.CreateAsset(value,path);}
+                                value.shader=urpLit;
+                                var tint=mat.HasProperty("baseColorFactor")?mat.GetColor("baseColorFactor"):Color.white;
+                                var baseTex=mat.HasProperty("baseColorTexture")?mat.GetTexture("baseColorTexture"):mat.mainTexture;
+                                var normTex=mat.HasProperty("normalTexture")?mat.GetTexture("normalTexture"):null;
+                                value.SetColor("_BaseColor",tint);
+                                value.SetTexture("_BaseMap",baseTex);
+                                if(normTex){value.SetTexture("_BumpMap",normTex);value.EnableKeyword("_NORMALMAP");}
+                                value.SetFloat("_AlphaClip",1f);
+                                value.EnableKeyword("_ALPHATEST_ON");
+                                value.SetFloat("_Cutoff",mat.HasProperty("alphaCutoff")?mat.GetFloat("alphaCutoff"):0.45f);
+                                value.SetFloat("_Cull",0f);
+                                value.SetFloat("_Smoothness",0.22f);
+                                value.renderQueue=2450;
+                                EditorUtility.SetDirty(value);library.Add(mat,value);
+                            }
+                            slots[i]=value;painted=true;count++;
+                        }
                     }
                     if(!painted)continue;
                     r.sharedMaterials=slots;PrefabUtility.RecordPrefabInstancePropertyModifications(r);
