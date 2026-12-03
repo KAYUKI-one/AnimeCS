@@ -106,7 +106,8 @@ namespace AnimeCS.Play
                 SetVisible(login,false); SetVisible(signup,false); SetVisible(id,false); SetVisible(password,false);
                 auth.Q<Label>("auth-heading").text="检查资源更新";
                 status.text="正在核对资源清单…";
-                string result=await _host.Account.CheckUpdateAsync();
+                var progress = new Progress<string>(text => { if (_host.IsActive) status.text = text; });
+                string result=await _host.Account.CheckUpdateAsync(progress);
                 if (!_host.IsActive) return;
                 _signedIn=true;
                 Show();

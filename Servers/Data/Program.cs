@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using AnimeCS.Data;
@@ -12,6 +13,19 @@ var accounts = new AccountService(new AccountDb(directory), EconomyConfig.Load()
 var credential = Environment.GetEnvironmentVariable("ANIMECS_DATA_TOKEN");
 var digest = string.IsNullOrEmpty(credential) ? null : SHA256.HashData(Encoding.UTF8.GetBytes("Bearer " + credential));
 var app = builder.Build();
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/internal"))
+    {
+        var remote = context.Connection.RemoteIpAddress;
+        if (remote == null || !IPAddress.IsLoopback(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+    }
+    await next(context);
+});
 app.MapGet("/health", () => Results.Ok(new { service = "data", schema = 2 }));
 app.MapGet("/v2/state", (Func<HttpContext, Task<IResult>>)(context => accounts.Route("state", context)));
 app.MapPost("/v2/{action}", (string action, HttpContext context) => accounts.Route(action, context));

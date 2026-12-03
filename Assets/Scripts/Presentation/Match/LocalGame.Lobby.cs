@@ -48,7 +48,7 @@ namespace AnimeCS.Play
             if (this) PlayerPrefs.SetString("AnimeCS.LastPlayerId", Account.State.id);
         }
 
-        Task<string> ILobbyAccount.CheckUpdateAsync() => Account.CheckUpdateAsync();
+        Task<string> ILobbyAccount.CheckUpdateAsync(IProgress<string> progress) => Account.CheckUpdateAsync(progress);
 
         Task ILobbyAccount.RequestAsync(LobbyAccountIntent intent) => intent.Action switch
         {

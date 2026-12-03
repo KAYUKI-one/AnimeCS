@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using AnimeCS.Accounts;
@@ -82,7 +83,7 @@ namespace AnimeCS.Play
         AccountState State { get; }
         string LastPlayerId { get; }
         Task AuthenticateAsync(bool register, string playerId, string password);
-        Task<string> CheckUpdateAsync();
+        Task<string> CheckUpdateAsync(IProgress<string> progress = null);
         Task RequestAsync(LobbyAccountIntent intent);
         Task SaveProfileAsync(string signature, string avatarId, string showCharacterId, string showSkinId);
         Task SaveWardrobeAsync(WardrobeProfile profile, string weaponId);
