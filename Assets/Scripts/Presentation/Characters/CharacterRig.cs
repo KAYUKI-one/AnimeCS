@@ -15,6 +15,7 @@ namespace AnimeCS.Play
         public Transform Head { get; }
         public Transform HeadMount { get; }
         private readonly List<(SkinnedMeshRenderer renderer, Mesh mesh, int stand, int crouch)> _drapes = new();
+        private readonly List<(SkinnedMeshRenderer renderer, Mesh mesh, int index)> _eyelids = new();
         private readonly Transform[] _feet = new Transform[4];
         private readonly Vector3[] _soleLocal = new Vector3[4];
         private readonly GroundedFeet _groundedFeet;
@@ -60,6 +61,8 @@ namespace AnimeCS.Play
             {
                 var mesh = renderer.sharedMesh;
                 if (!mesh) continue;
+                int blink = mesh.GetBlendShapeIndex("ShowcaseBlink");
+                if (blink >= 0) _eyelids.Add((renderer, mesh, blink));
                 int stand = -1, crouch = -1;
                 for (int i = 0; i < mesh.blendShapeCount; i++)
                 {
@@ -211,6 +214,28 @@ namespace AnimeCS.Play
             return lowest;
         }
 
+        internal void Blink(float time)
+        {
+            if (_eyelids.Count == 0) return;
+            // Three uneven intervals with a fast close and slower release. Each actor supplies its own phase.
+            float phase = Mathf.Repeat(time + 1.2f, 11.6f);
+            if (phase >= 7.2f) phase -= 7.2f;
+            else if (phase >= 2.9f) phase -= 2.9f;
+            float closed = phase < .065f ? phase / .065f : 1f - Mathf.InverseLerp(.09f, .215f, phase);
+            float weight = Mathf.SmoothStep(0f, 100f, closed);
+            for (int i = 0; i < _eyelids.Count; i++)
+            {
+                var lid = _eyelids[i];
+                if (lid.renderer.sharedMesh != lid.mesh)
+                {
+                    lid.mesh = lid.renderer.sharedMesh;
+                    lid.index = lid.mesh ? lid.mesh.GetBlendShapeIndex("ShowcaseBlink") : -1;
+                    _eyelids[i] = lid;
+                }
+                if (lid.index >= 0) lid.renderer.SetBlendShapeWeight(lid.index, weight);
+            }
+        }
+
         public void FitDrape(float crouch)
         {
             float duck = 100f * Mathf.Clamp01(crouch);
@@ -254,11 +279,14 @@ namespace AnimeCS.Play
                 stabilize = Quaternion.Slerp(Quaternion.identity, neutral * Quaternion.Inverse(_hips.rotation), .85f);
             }
             var right = Quaternion.AngleAxis(yaw, basis.up) * basis.right;
+            var lean = _locomotion.TorsoLean;
+            var balance = Quaternion.AngleAxis(lean.x, basis.right) * Quaternion.AngleAxis(lean.y, basis.forward);
             for (int i=0;i<_lookCount;i++)
             {
                 var bone=_lookBones[i];
                 _lookRest[i]=bone.localRotation;
-                if (i == 0) bone.rotation = stabilize * bone.rotation;
+                if (i == 0) bone.rotation = balance * stabilize * bone.rotation;
+                if (bone == Head) bone.rotation = Quaternion.Inverse(balance) * bone.rotation;
                 var weight = _lookWeights[i];
                 bone.rotation=Quaternion.AngleAxis(-pitch*weight.y,right)*Quaternion.AngleAxis(yaw*weight.x,basis.up)*bone.rotation;
             }
@@ -288,7 +316,7 @@ namespace AnimeCS.Play
             if (_hasStyle && _animator && _animator.isActiveAndEnabled) _animator.SetFloat(StyleParam, _motionStyle);
             _locomotion.Sample(view, runSpeed, alpha, eyeYaw);
             _animation?.Apply(_locomotion.Direction, _locomotion.Crouch, _locomotion.Vertical, _locomotion.AirTurn,
-                view.Motion.Grounded, view.Match.Tick * SeatMovement.StepTime, _locomotion.JustReset,
+                view.Motion.Grounded, (view.Match.Tick + alpha) * SeatMovement.StepTime, _locomotion.JustReset,
                 view.Match.Paused || view.Match.Phase == RoundPhase.Finished);
             FitDrape(_locomotion.Crouch);
         }

@@ -38,7 +38,7 @@ namespace AnimeCS.Play
         void ILobbyPreview.ShowTeammates(IReadOnlyList<PartyMemberState> members) =>
             SetLobbyTeammates(members.Select(m => DisplayMember(m.id, m.showCharacterId, m.showSkinId)).ToArray());
 
-        AccountState ILobbyAccount.State => Account.State;
+        AccountState ILobbyAccount.State => Account?.State;
         string ILobbyAccount.LastPlayerId => PlayerPrefs.GetString("AnimeCS.LastPlayerId", "");
 
         async Task ILobbyAccount.AuthenticateAsync(bool register, string playerId, string password)
@@ -72,7 +72,7 @@ namespace AnimeCS.Play
 
         Task ILobbyAccount.SaveWardrobeAsync(WardrobeProfile profile, string weaponId)
         {
-            if (Account.State != null) return Account.SaveLoadoutAsync(SerializeGear(profile));
+            if (Account?.State != null) return Account.SaveLoadoutAsync(SerializeGear(profile));
             SetLobbyWeapon(weaponId);
             SaveWardrobe(profile);
             return Task.CompletedTask;

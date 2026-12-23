@@ -204,7 +204,11 @@ namespace AnimeCS.Play
             _catalog=_runtimeCatalog=Instantiate(_catalog); _lastBombMap=_catalog.Map.Practice ? null : _catalog.Map;
             GraphicsOptions=new DesktopGraphics();
             ApplyDaylight();
-            InitializeMatch();
+            var args = Environment.GetCommandLineArgs();
+            bool offline = Array.IndexOf(args, "-offline") >= 0;
+            bool useAccounts = !offline && (Array.IndexOf(args, "-online") >= 0 ||
+                !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANIMECS_DATA_ENDPOINT")));
+            InitializeMatch(useAccounts);
             if (GraphicsOptions.CanWarm(_presentation.lobbyShaders))
             {
                 InLobby=false; _preparing=true;
@@ -216,7 +220,8 @@ namespace AnimeCS.Play
                 _preview.SetLighting(true);
             }
             yield return null;
-            var args=Environment.GetCommandLineArgs();int address=Array.IndexOf(args,"-seat-host");
+            if (offline) yield break;
+            int address=Array.IndexOf(args,"-seat-host");
             if(address>=0 && address+1<args.Length)
             {
                 string value=args[address+1];int colon=value.LastIndexOf(':');
@@ -264,10 +269,11 @@ namespace AnimeCS.Play
                 // A one-sample pipeline can be a hardware limitation. Only an available, saved
                 // "Off" choice in desktop graphics overrides the match camera's SMAA default.
                 bool aaOff = GraphicsOptions.MaxSamples > 1 && PlayerPrefs.GetInt("AnimeCS.Video.MSAA", 0) == 1;
-                _baseData.antialiasing = inMatch
+                bool useSmaa = inMatch || _lobbyAntialiasing == AntialiasingMode.None;
+                _baseData.antialiasing = useSmaa
                     ? (aaOff ? AntialiasingMode.None : AntialiasingMode.SubpixelMorphologicalAntiAliasing)
                     : _lobbyAntialiasing;
-                _baseData.antialiasingQuality = inMatch ? AntialiasingQuality.High : _lobbyAntialiasingQuality;
+                _baseData.antialiasingQuality = useSmaa ? AntialiasingQuality.High : _lobbyAntialiasingQuality;
             }
             bool authored=inMatch && _mapSun;
             if (_mapOwnsLighting && _loadedMap.IsValid() && _loadedMap.isLoaded)
@@ -290,13 +296,16 @@ namespace AnimeCS.Play
             if (inMatch && sun)
             {
                 sun.cullingMask |= ViewmodelCamera.Mask;
-                sun.color = new Color(1f, .972f, .940f);
+                // Keep the map's warm/cool balance, with a neutral component for skin tones.
+                if (authored && SelectedMap.Daylight) sun.color = Color.Lerp(sun.color, Color.white, .46f);
                 sun.GetUniversalAdditionalLightData().angularDiameter = 2.2f;
             }
             if (inMatch)
             {
                 bool dustII = SelectedMap && SelectedMap.Id == "map.dust2";
-                RenderSettings.fog = false;
+                // Preserve the palette's distant haze while keeping short sight lines clear.
+                if (authored && SelectedMap.Daylight)
+                    RenderSettings.fogDensity = Mathf.Min(RenderSettings.fogDensity, .0035f);
                 if (_matchProfile) ApplyMapGrade(dustII);
                 _baseFov = ThirdPerson ? OrbitFov : CombatFov;
             }
@@ -313,8 +322,6 @@ namespace AnimeCS.Play
                 _matchCharacterFill.type = LightType.Directional;
                 _matchCharacterFill.shadows = LightShadows.None;
                 _matchCharacterFill.cullingMask = (1 << AppearancePresenter.CharacterLayer) | ViewmodelCamera.Mask;
-                _matchCharacterFill.color = new Color(.99f, .98f, .96f);
-                _matchCharacterFill.intensity = 1.23f;
                 var data = _matchCharacterFill.GetUniversalAdditionalLightData();
                 data.renderingLayers = AppearancePresenter.CharacterFillRenderingLayer;
                 data.baseContribution = 1f;
@@ -324,29 +331,34 @@ namespace AnimeCS.Play
             if (!_matchCharacterFill) return;
             _matchCharacterFill.enabled = inMatch && sun;
             if (_matchCharacterFill.enabled)
+            {
+                _matchCharacterFill.color = Color.Lerp(Color.white, RenderSettings.ambientSkyColor, .30f);
+                _matchCharacterFill.intensity = Mathf.Min(1.15f, sun.intensity * .67f);
                 _matchCharacterFill.transform.rotation = Quaternion.Euler(30f, sun.transform.eulerAngles.y + 168f, 0f);
+            }
         }
 
         private void ApplyMapGrade(bool dustII)
         {
-            var source = _matchVolume.sharedProfile;
-            if (_matchProfile.TryGet<Bloom>(out var bloom) && source.TryGet<Bloom>(out var originalBloom))
+            MatchPresentation.ConfigureContactShading(_matchProfile);
+            // Match grading runs above the map Volume. Keep its character sky in the same palette as the world.
+            if (_matchProfile.TryGet<GradientSky>(out var sky))
             {
-                Set(bloom.threshold, originalBloom.threshold, 1.28f);
-                Set(bloom.intensity, originalBloom.intensity, .14f);
-                Set(bloom.scatter, originalBloom.scatter, .42f);
+                sky.top.Override(Color.Lerp(new Color(.58f, .74f, .89f), RenderSettings.ambientSkyColor, .35f));
+                sky.middle.Override(Color.Lerp(new Color(.86f, .84f, .80f), RenderSettings.ambientEquatorColor, .4f));
+                sky.bottom.Override(Color.Lerp(new Color(.62f, .60f, .57f), RenderSettings.ambientGroundColor, .45f));
             }
-            if (_matchProfile.TryGet<ColorAdjustments>(out var color) && source.TryGet<ColorAdjustments>(out var originalColor))
+            if (_matchProfile.TryGet<Bloom>(out var bloom))
             {
-                Set(color.postExposure, originalColor.postExposure, 0f);
-                Set(color.contrast, originalColor.contrast, 8f);
-                Set(color.saturation, originalColor.saturation, 8f);
+                bloom.threshold.Override(dustII ? 1.18f : 1.04f);
+                bloom.intensity.Override(dustII ? .14f : .19f);
+                bloom.scatter.Override(.42f);
             }
-
-            void Set(VolumeParameter<float> parameter, VolumeParameter<float> original, float outdoorValue)
+            if (_matchProfile.TryGet<ColorAdjustments>(out var color))
             {
-                parameter.overrideState = dustII || original.overrideState;
-                parameter.value = dustII ? outdoorValue : original.value;
+                color.postExposure.Override(dustII ? 0f : .05f);
+                color.contrast.Override(dustII ? 6f : 4f);
+                color.saturation.Override(dustII ? 5f : 3f);
             }
         }
 
@@ -400,16 +412,12 @@ namespace AnimeCS.Play
                 _matchVolume.sharedProfile = _presentation.renderReviewGrade;
                 _matchProfile = _matchVolume.profile;
                 _matchProfile.TryGet(out _matchShadows);
-                if (_matchShadows) _matchShadows.shadowScatterMode.Override(ShadowScatterMode.None);
                 // Provide bright outdoor DanbaidongRP SkySystem SH so shadow-side anime faces match Render Review clarity.
                 if (!_matchProfile.TryGet<VisualSky>(out var visualSky)) visualSky = _matchProfile.Add<VisualSky>(true);
                 visualSky.skyType.Override(SkyType.Gradient);
                 if (!_matchProfile.TryGet<GradientSky>(out var gradientSky)) gradientSky = _matchProfile.Add<GradientSky>(true);
                 gradientSky.skyIntensityMode.Override(SkyIntensityMode.Exposure);
                 gradientSky.exposure.Override(-.52f);
-                gradientSky.top.Override(new Color(.58f, .74f, .89f));
-                gradientSky.middle.Override(new Color(.86f, .84f, .80f));
-                gradientSky.bottom.Override(new Color(.62f, .60f, .57f));
                 MatchPresentation.ConfigureRayBias(_matchProfile);
                 _camera.depthTextureMode |= DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
                 // The color-only arms share the world grade, but must not build a second skinned RTAS.
@@ -549,7 +557,7 @@ namespace AnimeCS.Play
             if(map.Navigation)_navigation=UnityEngine.AI.NavMesh.AddNavMeshData(map.Navigation);
         }
 
-        private void InitializeMatch()
+        private void InitializeMatch(bool useAccounts)
         {
             _viewmodel = new ViewmodelCamera(_camera);
             for (int i = 0; i < _actors.Length; i++)
@@ -593,8 +601,9 @@ namespace AnimeCS.Play
             _hud.TargetMotionRequested += ToggleTargetMotion;
             _hud.PerspectiveRequested += TogglePerspective;
             _teamIds = new TeamNameplates(_hudHost.Q("hud"),_teamTags.Length);
-            Account = new AnimeCS.Accounts.AccountClient();
-            _lobby = new LobbyScreen(_lobbyHost,_presentation.lobby,_presentation.lobbyTheme,_catalog,this);
+            if (useAccounts) Account = new AnimeCS.Accounts.AccountClient();
+            _lobby = new LobbyScreen(_lobbyHost,_presentation.lobby,_presentation.lobbyTheme,_catalog,this,
+                localOnly: !useAccounts);
             _lobby.LocalMatchRequested += Restart;
             _lobby.PartyMatchRequested += StartAccountBattle;
             _lobby.RenderReviewRequested += OpenRenderReview;

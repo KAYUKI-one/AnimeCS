@@ -30,6 +30,7 @@ namespace AnimeCS.Play
         private readonly Transform _members, _backdrop;
         private readonly Renderer _backdropRenderer;
         private readonly MaterialPropertyBlock _backdropProperties;
+        private readonly MaterialPropertyBlock _surfaceProperties = new();
         private static readonly int Workbench = Shader.PropertyToID("_Workbench");
         private readonly Camera _camera;
         private readonly Volume _volume;
@@ -66,6 +67,11 @@ namespace AnimeCS.Play
             _volume.priority = 20f;
             _volume.sharedProfile = style.renderReviewGrade;
             _profile = _volume.profile;
+            if (_profile.TryGet<Bloom>(out var bloom))
+            {
+                bloom.threshold.Override(.89f);
+                bloom.intensity.Override(.25f);
+            }
             if (!_profile.TryGet<VisualSky>(out var sky)) sky = _profile.Add<VisualSky>(true);
             sky.skyType.Override(SkyType.Gradient);
             if (!_profile.TryGet<GradientSky>(out var gradient)) gradient = _profile.Add<GradientSky>(true);
@@ -83,6 +89,13 @@ namespace AnimeCS.Play
             else if (style.lobbySet) AppearancePresenter.AddVisual(style.lobbySet,_stage.transform,Vector3.zero);
             _members = new GameObject("Party").transform;
             _members.SetParent(_stage.transform, false);
+            var bounce = new GameObject("Sky bounce").AddComponent<Light>();
+            bounce.transform.SetParent(_stage.transform, false);
+            bounce.type = LightType.Directional;
+            bounce.transform.localRotation = Quaternion.Euler(40f, 325f, 0f);
+            bounce.color = new Color(.86f, .93f, 1f);
+            bounce.intensity = 1.08f;
+            bounce.shadows = LightShadows.None;
             Light("人物补光", new Vector3(2.4f,2.0f,2.6f), new Color(.88f,.93f,1), 1.22f,9, .09f,.12f);
             Light("背景轮廓光",new Vector3(.4f,2.6f,-2.3f),new Color(.86f,.92f,1),1.55f,10, 0f,1f);
         }
@@ -267,8 +280,10 @@ namespace AnimeCS.Play
         {
             Frame();
             if(_inspection && _hands?.Grip?.Valid==true && _held){_hands.Grip.Pose(_sleeves.transform,_held,_party[0].gun,_sleeves.transform.rotation,true);return;}
-            foreach (var entry in _party)
+            for (int i = 0; i < _party.Count; i++)
             {
+                var entry = _party[i];
+                entry.rig.Blink(Time.time + i * 1.37f);
                 entry.rig.RelaxStance(1);
                 if (entry.member.unarmed) { entry.rig.Grip?.RestAtSides(entry.root.transform); continue; }
                 if (entry.rig.Grip?.Valid != true || !entry.mount) continue;
@@ -332,6 +347,18 @@ namespace AnimeCS.Play
             WearablePresenter.Apply(_catalog,member.worn,outfit,false,body,rig);
             rig.BindClothing(AppearancePresenter.AddVisual(outfit.Model,root.transform,Vector3.zero));
             rig.RefreshFaceLighting();
+            foreach (var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var materials = skin.sharedMaterials;
+                for (int slot = 0; slot < materials.Length; slot++)
+                {
+                    var material = materials[slot];
+                    if (!material || !material.HasProperty("_OutlineWidth")) continue;
+                    skin.GetPropertyBlock(_surfaceProperties, slot);
+                    _surfaceProperties.SetFloat("_OutlineWidth", material.GetFloat("_OutlineWidth") * MatchPresentation.OutlineScale);
+                    skin.SetPropertyBlock(_surfaceProperties, slot);
+                }
+            }
             Transform mount = null;
             if (gun)
             {
@@ -340,6 +367,8 @@ namespace AnimeCS.Play
                     stick || rig.Grip?.Valid == true ? Vector3.zero : new Vector3(.18f,1.12f,.22f),
                     gun,_catalog.Find<WeaponSkinDefinition>(member.skinId),false).transform;
             }
+            var projector = root.AddComponent<PerObjectShadowProjector>();
+            projector.farPlaneScale = 4f;
             root.SetActive(true);
             return new Avatar { member=member, root=root, rig=rig, mount=mount, gun=gun };
         }

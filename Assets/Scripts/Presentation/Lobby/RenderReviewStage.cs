@@ -55,7 +55,7 @@ namespace AnimeCS.Play
         private RenderTexture _texture;
         private float _yaw, _pitch, _distance;
         private bool _close;
-        private float _turn, _targetTurn, _elapsed, _crouch;
+        private float _turn, _targetTurn, _turnVelocity, _elapsed, _crouch;
         internal Motion Action { get; set; }
         internal bool Paused { get; set; }
 
@@ -151,9 +151,15 @@ namespace AnimeCS.Play
                 grading.sharedProfile = style.renderReviewGrade;
                 // Volume.profile clones each override; each showroom owns its grading controls.
                 _grading = grading.profile;
+                MatchPresentation.ConfigureContactShading(_grading);
                 _grading.TryGet(out _bloom);
                 SetBloomThreshold(DefaultBloomThreshold);
                 SetBloom(DefaultBloomIntensity);
+                if (_bloom)
+                {
+                    _bloom.scatter.Override(.42f);
+                    _bloom.preFilterScale.Override(1.5f);
+                }
                 _grading.TryGet(out _colorAdjustments);
                 _grading.TryGet(out _shadows);
                 MatchPresentation.ConfigureRayBias(_grading);
@@ -300,7 +306,7 @@ namespace AnimeCS.Play
             _projector = _avatar.AddComponent<PerObjectShadowProjector>();
             _projector.farPlaneScale = 4f;
             _projector.enabled = false;
-            _turn = _targetTurn = _elapsed = _crouch = 0f;
+            _turn = _targetTurn = _turnVelocity = _elapsed = _crouch = 0f;
             _avatar.SetActive(true);
             _projector.CollectRenderers();
             _projector.enabled = !_rtDesired;
@@ -317,18 +323,19 @@ namespace AnimeCS.Play
             // pair with a mid-bright neutral studio cyc (so colored anime outlines read cleanly instead of vanishing into black!),
             // and place Key at 3/4 side-top + shadow-side Fill + subtle back Rim!
             _camera.backgroundColor = day ? new Color(.65f, .76f, .88f) : rim ? new Color(.38f, .42f, .54f) : new Color(.80f, .78f, .74f);
-            _floor.color = day ? new Color(.74f, .77f, .82f) : rim ? new Color(.41f, .44f, .54f) : new Color(.72f, .70f, .65f);
-            _plinth.color = day ? new Color(.86f, .86f, .89f) : rim ? new Color(.48f, .51f, .61f) : new Color(.80f, .78f, .75f);
-            _accentWall.color = day ? new Color(.70f, .74f, .82f) : rim ? new Color(.46f, .48f, .57f) : new Color(.80f, .78f, .75f);
-            _trimMetal.color = day ? new Color(.90f, .84f, .70f) : rim ? new Color(.46f, .78f, .94f) : new Color(.35f, .325f, .30f);
+            _floor.color = day ? new Color(.64f, .67f, .70f) : rim ? new Color(.41f, .44f, .54f) : new Color(.48f, .53f, .59f);
+            _plinth.color = day ? new Color(.76f, .76f, .79f) : rim ? new Color(.48f, .51f, .61f) : new Color(.61f, .64f, .67f);
+            _accentWall.color = day ? new Color(.57f, .62f, .69f) : rim ? new Color(.46f, .48f, .57f) : new Color(.36f, .415f, .50f);
+            _trimMetal.color = day ? new Color(.90f, .84f, .70f) : rim ? new Color(.46f, .78f, .94f) : new Color(.58f, .51f, .40f);
             _trimMetal.SetFloat("_Metallic", day || rim ? .82f : 0f);
             _trimMetal.SetFloat("_Smoothness", day || rim ? .70f : .26f);
             _accentLight.color = Color.white;
             // Balanced studio bounce emission on gallery surfaces + soft HDR accent sconces (gives spatial depth & responsive Bloom!)
-            SetArchitecturalFill(_floor, day ? new Color(.14f, .16f, .20f) : rim ? new Color(.12f, .13f, .19f) : new Color(.17f, .16f, .14f));
-            SetArchitecturalFill(_plinth, day ? new Color(.18f, .19f, .23f) : rim ? new Color(.14f, .16f, .22f) : new Color(.20f, .19f, .17f));
-            SetArchitecturalFill(_accentWall, day ? new Color(.16f, .20f, .27f) : rim ? new Color(.15f, .16f, .23f) : new Color(.24f, .23f, .20f));
-            SetArchitecturalFill(_accentLight, day ? new Color(1.45f, 1.38f, 1.24f) : rim ? new Color(.65f, 1.35f, 1.85f) : new Color(.31f, .36f, .33f));
+            SetArchitecturalFill(_floor, day ? new Color(.11f, .13f, .16f) : rim ? new Color(.12f, .13f, .19f) : new Color(.062f, .083f, .115f));
+            SetArchitecturalFill(_plinth, day ? new Color(.14f, .15f, .18f) : rim ? new Color(.14f, .16f, .22f) : new Color(.08f, .095f, .11f));
+            SetArchitecturalFill(_accentWall, day ? new Color(.09f, .12f, .17f) : rim ? new Color(.15f, .16f, .23f) : new Color(.045f, .064f, .105f));
+            SetArchitecturalFill(_trimMetal, rim ? new Color(.035f, .09f, .13f) : new Color(.085f, .065f, .035f));
+            SetArchitecturalFill(_accentLight, day ? new Color(1.45f, 1.38f, 1.24f) : rim ? new Color(.65f, 1.35f, 1.85f) : new Color(1.14f, .91f, .62f));
             RenderSettings.ambientLight = day ? new Color(.34f, .38f, .46f) : rim ? new Color(.24f, .27f, .37f) : new Color(.36f, .37f, .39f);
             _sky.skyIntensityMode.Override(SkyIntensityMode.Exposure);
             _sky.exposure.Override(day ? -.48f : rim ? -.95f : -.52f);
@@ -337,7 +344,8 @@ namespace AnimeCS.Play
             _sky.bottom.Override(day ? new Color(.51f, .56f, .63f) : rim ? new Color(.37f, .38f, .49f) : new Color(.67f, .63f, .58f));
             _key.color = rim ? new Color(.98f, .95f, 1f) : new Color(1f, .985f, .965f);
             _key.intensity = day ? 1.68f : rim ? 1.28f : 1.52f;
-            _daylight.intensity = rim ? .34f : 1.58f;
+            // Keep the bounce below the key so cheek, fringe and cloth shadows survive the fill.
+            _daylight.intensity = rim ? .34f : day ? 1.29f : 1.14f;
             // Classic 3/4 portrait Rembrandt key angles (Studio 146° front-left, Daylight 212° front-right, Rim 72° dramatic side-back):
             // sculpts 3D facial planes & wraps hair crown smoothly without side-slicing the top of the head!
             _presetYaw = rim ? 72f : day ? 212f : 146f;
@@ -482,7 +490,7 @@ namespace AnimeCS.Play
                 _elapsed += dt;
                 _crouch = Mathf.MoveTowards(_crouch, Action == Motion.Crouch ? 1f : 0f, dt * 5f);
             }
-            _turn = Mathf.MoveTowardsAngle(_turn, _targetTurn, dt * 540f);
+            if (dt > 0f) _turn = Mathf.SmoothDampAngle(_turn, _targetTurn, ref _turnVelocity, .12f, 620f, dt);
             _avatar.transform.localRotation = Quaternion.Euler(0f, _turn, 0f);
             const float run = 6f;
             var motion = new MotionContact
@@ -500,6 +508,7 @@ namespace AnimeCS.Play
                 _avatarAnimator.speed = Paused ? 0f : 1f;
                 _avatarAnimator.SetInteger("Mode", (int)Action);
                 _avatarAnimator.SetFloat("Crouch", _crouch);
+                _rig.FitDrape(_crouch);
                 _avatarAnimator.SetFloat("Forward", Action == Motion.Run ? 1f : Action == Motion.Walk ? 0.5f : 0f);
                 if (_hasMotionStyle) _avatarAnimator.SetFloat("Style", _motionStyle);
             }

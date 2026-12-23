@@ -10,7 +10,8 @@ namespace AnimeCS.Play
     {
         private readonly InputActionMap _map;
         private readonly InputAction _move, _look, _fire, _use, _walk, _jump, _crouch, _scope;
-        private bool _switch, _drop, _reload, _clicked, _utility, _jumped;
+        private bool _switch, _drop, _reload, _clicked, _utility;
+        private int _jumpTicks;
         private bool _pausePressed, _shopPressed, _inspect, _confirm, _cancel, _skipLook;
         private int _cycle, _shopStep;
         private bool _active;
@@ -20,7 +21,15 @@ namespace AnimeCS.Play
         public bool Shopping
         {
             get => _shopping;
-            set { if (_shopping==value) return; _shopping=value; _clicked=false; _skipLook=true; _blockFire=_fire.IsPressed(); }
+            set
+            {
+                if (_shopping == value) return;
+                _shopping = value;
+                ClearEdges();
+                _jumpTicks = 0;
+                _skipLook = true;
+                _blockFire = _fire.IsPressed();
+            }
         }
         private Vector2 _movePulse;
         private readonly System.Collections.Generic.Queue<SeatIntent> _orders = new();
@@ -112,6 +121,8 @@ namespace AnimeCS.Play
         public void ResetPointer()
         {
             _skipLook = true; _orders.Clear(); _blockFire=_fire.IsPressed();
+            _jumpTicks = _shopStep = 0;
+            _pausePressed = _shopPressed = _confirm = _cancel = false;
             ClearEdges();
         }
 
@@ -134,20 +145,30 @@ namespace AnimeCS.Play
 
         private void ClearEdges()
         {
-            _zoom = _switch = _drop = _reload = _clicked = _utility = _jumped = _inspect = false; _cycle = 0;
+            _zoom = _switch = _drop = _reload = _clicked = _utility = _inspect = false; _cycle = 0;
             _movePulse = Vector2.zero; _slot=HeldSlot.Current;
         }
 
         public void Sample(bool active, bool lookAllowed=true, float magnification=1f)
         {
             _active = active;
-            if (!active) { ClearEdges(); return; }
+            if (!active)
+            {
+                _canLook = false;
+                _jumpTicks = 0;
+                ClearEdges();
+                return;
+            }
             if (!_fire.IsPressed()) _blockFire=false;
             var look = lookAllowed && _canLook && !_skipLook ? _look.ReadValue<Vector2>() : Vector2.zero;
             _canLook=lookAllowed; _skipLook=false;
+            // Pointer deltas already integrate motion. A stick supplies a rate, independent of render FPS.
+            if (_look.activeControl?.device is Gamepad or Joystick)
+                look *= (1100f + 850f * Mathf.Clamp01(look.sqrMagnitude)) * Mathf.Min(Time.unscaledDeltaTime, .05f);
             ApplyLookDelta(look, magnification);
             _clicked |= _fire.WasPressedThisFrame();
-            _jumped |= _jump.WasPressedThisFrame();
+            if (!_shopping && _jump.WasPressedThisFrame())
+                _jumpTicks = Mathf.CeilToInt(.08f / SeatMovement.StepTime);
         }
 
         internal void ApplyLookDelta(Vector2 delta,float magnification)
@@ -165,7 +186,12 @@ namespace AnimeCS.Play
             SyncRound(view);
             var input = _orders.Count > 0 ? _orders.Dequeue() : default;
             input.Yaw = _yaw; input.Pitch = _pitch;
-            if (!_active || view.Health <= 0 || view.Match.Paused || view.Match.Phase == RoundPhase.Finished) { ClearEdges(); return input; }
+            if (!_active || view.Health <= 0 || view.Match.Paused || view.Match.Phase == RoundPhase.Finished)
+            {
+                _jumpTicks = 0;
+                ClearEdges();
+                return input;
+            }
             if (Shopping)
             {
                 // The shop owns all gameplay controls. Right-button look has already updated the angles.
@@ -174,11 +200,17 @@ namespace AnimeCS.Play
                 return input;
             }
             var local = _move.ReadValue<Vector2>();
-            var world = Quaternion.Euler(0, _yaw, 0) * new Vector3(local.x, 0, local.y);
+            var facing = Quaternion.Euler(0, _yaw, 0);
+            var world = facing * new Vector3(local.x, 0, local.y);
             input.Move = new Vector2(world.x, world.z);
-            var pulse = Quaternion.Euler(0, _yaw, 0) * new Vector3(_movePulse.x, 0, _movePulse.y);
+            var pulse = facing * new Vector3(_movePulse.x, 0, _movePulse.y);
             input.BrakeTap = new Vector2(pulse.x, pulse.z);
-            input.Jump = _jumped; input.Crouch = _crouch.IsPressed();
+            if (_jumpTicks > 0)
+            {
+                input.Jump = view.Motion.Grounded;
+                _jumpTicks = input.Jump ? 0 : _jumpTicks - 1;
+            }
+            input.Crouch = _crouch.IsPressed();
             input.FirePressed = !_blockFire && _clicked;
             input.Fire = !_blockFire && (_fire.IsPressed() || _clicked); input.Interact = _use.IsPressed(); input.Walk = _walk.IsPressed();
             input.Select=_slot;input.SwitchWeapon = _switch; input.DropHeld = _drop; input.Inspect = _inspect; input.Cycle = Orbiting ? 0 : _cycle; input.Reload = _reload;

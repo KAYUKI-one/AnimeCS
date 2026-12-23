@@ -13,6 +13,7 @@ namespace AnimeCS.Play
     {
         readonly VisualElement _screen,_sheet,_content;
         readonly ILobbyHost _host;
+        readonly bool _localOnly;
         readonly ContentCatalog _catalog;
         WardrobeProfile _profile;
         WardrobeLoadout _draft;
@@ -32,8 +33,10 @@ namespace AnimeCS.Play
         internal event Action<bool> FriendlyCuesRequested;
         internal event Action<float> SensitivityRequested, VolumeRequested;
 
-        internal LobbyScreen(VisualElement host, VisualTreeAsset layout, StyleSheet theme, ContentCatalog catalog, ILobbyHost lobbyHost)
+        internal LobbyScreen(VisualElement host, VisualTreeAsset layout, StyleSheet theme, ContentCatalog catalog,
+            ILobbyHost lobbyHost, bool localOnly = false)
         {
+            _localOnly = localOnly;
             _host=lobbyHost;_catalog=catalog;layout.CloneTree(host);
             _screen=host.Q("lobby");
             if (theme) _screen.styleSheets.Add(theme);
@@ -66,7 +69,7 @@ namespace AnimeCS.Play
                 _screen.Q<Button>("manual-toggle").text = manualExpanded ? "任务手册    −" : "任务手册    +";
             };
             _screen.Q<Button>("manual-config").clicked += () => Dialog("config");
-            BindAccount();
+            if (!_localOnly) BindAccount();
             RefreshMap();
         }
 
@@ -85,13 +88,13 @@ namespace AnimeCS.Play
         {
             _profile = _host.ReadWardrobe();
             Close();
-            SetVisible(_screen.Q("auth"), !_signedIn);
+            SetVisible(_screen.Q("auth"), !_localOnly && !_signedIn);
             if (_signedIn) RefreshHeader(true);
         }
 
         public void Back()
         {
-            if (!_signedIn) return;
+            if (!_localOnly && !_signedIn) return;
             if (_drag.CancelDrag()) return;
             if (_dialogKey != null) { HideDialog(); return; }
             if (_section == "inventory" && _item) { _item = null; _host.Preview.EndInspection(); Render(); }

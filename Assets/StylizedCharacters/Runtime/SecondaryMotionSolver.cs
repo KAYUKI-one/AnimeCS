@@ -27,6 +27,7 @@ namespace StylizedCharacters
             internal Quaternion Previous, Solved, Displayed;
             internal Contact[] Contacts;
             internal float[] ContactMarginScale;
+            internal float[] MidpointMarginScale;
             internal PlaneContact[] Planes;
             internal RadialLimit Radial;
             internal float MinRadialRadius;
@@ -186,6 +187,7 @@ namespace StylizedCharacters
         {
             private readonly Behaviour _collider;
             private readonly float _height, _radius;
+            private float _localRadiusScale;
             private Matrix4x4 _previous, _current, _frame, _inverse;
             private bool _active;
 
@@ -210,6 +212,9 @@ namespace StylizedCharacters
             {
                 _frame = Blend(_previous, _current, fraction);
                 _inverse = _frame.inverse;
+                // The inverse Frobenius norm bounds world-to-local stretch even on scaled rigs.
+                _localRadiusScale = Mathf.Sqrt(_inverse.MultiplyVector(Vector3.right).sqrMagnitude +
+                    _inverse.MultiplyVector(Vector3.up).sqrMagnitude + _inverse.MultiplyVector(Vector3.forward).sqrMagnitude);
             }
 
             /// <summary>
@@ -241,12 +246,15 @@ namespace StylizedCharacters
                 var local = _inverse.MultiplyPoint3x4(point);
                 var center = new Vector3(0, Mathf.Clamp(local.y, 0, _height), 0);
                 var offset = local - center;
-                float distance = offset.magnitude;
+                float effectiveRadius = _radius * radiusScale;
+                float bound = effectiveRadius + radius * _localRadiusScale;
+                float distanceSq = offset.sqrMagnitude;
+                if (distanceSq >= bound * bound) return Vector3.zero;
+                float distance = Mathf.Sqrt(distanceSq);
                 var normal = distance > 1e-5f ? offset / distance : _inverse.MultiplyVector(fallback).normalized;
                 if (normal == Vector3.zero) normal = Vector3.right;
                 var outward = _frame.MultiplyVector(normal);
                 float metersPerUnit = outward.magnitude;
-                float effectiveRadius = _radius * radiusScale;
                 float depth = (effectiveRadius - distance) * metersPerUnit + radius;
                 return depth > 0 && metersPerUnit > 1e-6f ? outward * (depth / metersPerUnit) : Vector3.zero;
             }
@@ -293,9 +301,17 @@ namespace StylizedCharacters
                 joint.Degenerate = worldLen < 0.012f;
                 joint.ContactMarginScale = new float[joint.Contacts.Length];
                 var restTip = joint.DisplayedTip;
+                // A long strand can cross a thigh or shoulder with both endpoints outside the capsule.
+                if (worldLen >= .06f && joint.Contacts.Length > 0)
+                    joint.MidpointMarginScale = new float[joint.Contacts.Length];
+                var midpoint = (bone.position + restTip) * .5f;
                 float floor = joint.IsSkirt ? 0.78f : 0.45f;
                 for (int i = 0; i < joint.Contacts.Length; i++)
+                {
                     joint.ContactMarginScale[i] = joint.Contacts[i].CalibrateScale(restTip, joint.Spring.radius, floor);
+                    if (joint.MidpointMarginScale != null)
+                        joint.MidpointMarginScale[i] = joint.Contacts[i].CalibrateScale(midpoint, joint.Spring.radius, floor);
+                }
             }
         }
 
@@ -367,12 +383,12 @@ namespace StylizedCharacters
                 var parent = bone.parent ? bone.parent.localToWorldMatrix : Matrix4x4.identity;
                 var restFrame = parent * Matrix4x4.TRS(bone.localPosition, joint.Rest, Vector3.one);
                 var rotation = Quaternion.Slerp(joint.Previous, joint.Solved, alpha);
-                var constrained = Constrain(joint, restFrame, Vector3.Scale(bone.localScale, joint.LocalTip),
+                // Smooth the free swing first. Filtering after projection pulls the rendered tip back into the body.
+                float angleDelta = Quaternion.Angle(joint.Displayed, rotation);
+                float follow = Mathf.SmoothStep(displaySmooth, 1f, Mathf.InverseLerp(.5f, 2f, angleDelta));
+                rotation = Quaternion.Slerp(joint.Displayed, rotation, follow);
+                joint.Displayed = Constrain(joint, restFrame, Vector3.Scale(bone.localScale, joint.LocalTip),
                     rotation, joint.Displayed, elapsed, iterations, renderWeight, out _);
-                // Soft low-pass filter on displayed pose prevents sub-pixel contact chatter from jittering the mesh!
-                float angleDelta = Quaternion.Angle(joint.Displayed, constrained);
-                if (angleDelta > 0.03f || joint.Velocity.sqrMagnitude > 1e-7f)
-                    joint.Displayed = Quaternion.Slerp(joint.Displayed, constrained, angleDelta > 2.0f ? 1f : displaySmooth);
                 bone.localRotation = joint.Rest * joint.Displayed;
                 joint.Spring.SetExternalPoseTip(joint.DisplayedTip);
             }
@@ -448,7 +464,7 @@ namespace StylizedCharacters
                 }
                 inertial *= spring.inertia;
                 var forces = (gravity * weight + spring.stiffness * (restTip - carried)) * (step * step);
-                var predicted = carried + Vector3.ClampMagnitude(joint.Velocity * retention + inertial * weight + forces, travel);
+                var predicted = carried + Vector3.ClampMagnitude(joint.Velocity * (retention * step) + inertial * weight + forces, travel);
                 float neighborPull = joint.IsHair ? 0.14f : 0.16f;
                 foreach (var (neighbor, separation) in joint.Neighbors)
                 {
@@ -485,7 +501,8 @@ namespace StylizedCharacters
                     if (vn < 0f) vel -= contactNormal * vn;
                     vel *= 0.80f;
                 }
-                joint.Velocity = vel;
+                // Store m/s so a change between full and half-rate simulation preserves momentum.
+                joint.Velocity = vel / step;
             }
         }
 
@@ -514,6 +531,7 @@ namespace StylizedCharacters
                 Quaternion.RotateTowards(Quaternion.identity, target, swingLimit), maxTurn);
             var rotation = Limit(aim, swing);
             var tip = frame.MultiplyPoint3x4(rotation * localTip);
+            var pivot = frame.MultiplyPoint3x4(Vector3.zero);
             var fallback = frame.MultiplyVector(Vector3.right);
             var best = rotation;
             float bestDepth = float.PositiveInfinity;
@@ -524,12 +542,22 @@ namespace StylizedCharacters
                 var pushSum = Vector3.zero;
                 float maxSingleSq = 0f;
                 int hits = 0;
+                var midpoint = (pivot + tip) * .5f;
                 for (int c = 0; c < joint.Contacts.Length; c++)
                 {
-                    float marginScale = joint.ContactMarginScale != null && c < joint.ContactMarginScale.Length
-                        ? joint.ContactMarginScale[c] : 1f;
-                    var correction = joint.Contacts[c].Push(tip, joint.Spring.radius, fallback, marginScale);
+                    var contact = joint.Contacts[c];
+                    var correction = contact.Push(tip, joint.Spring.radius, fallback, joint.ContactMarginScale[c]);
                     float sq = correction.sqrMagnitude;
+                    if (joint.MidpointMarginScale != null)
+                    {
+                        var middle = contact.Push(midpoint, joint.Spring.radius, fallback, joint.MidpointMarginScale[c]);
+                        // The midpoint has half the lever arm. Use only the stronger correction per collider.
+                        if (middle.sqrMagnitude * 4f > sq)
+                        {
+                            correction = middle * 2f;
+                            sq = correction.sqrMagnitude;
+                        }
+                    }
                     if (sq > 1e-10f)
                     {
                         pushSum += correction;

@@ -156,7 +156,6 @@ namespace AnimeCS.Play
         private PerObjectShadowProjector _projector;
         private bool _rasterShadow = true;
         private readonly System.Collections.Generic.List<(Renderer renderer, int slot, Color rim)> _cueSlots = new();
-        private readonly System.Collections.Generic.List<(SkinnedMeshRenderer renderer, int shape)> _eyelids = new();
         private float _blinkOffset;
         private static readonly int OutlineWidth = Shader.PropertyToID("_OutlineWidth");
         private readonly MaterialPropertyBlock _cueBlock=new();
@@ -183,18 +182,12 @@ namespace AnimeCS.Play
         private void BindSurfaces(int seat)
         {
             _cueSlots.Clear();
-            _eyelids.Clear();
             _cueActive = false;
-            _blinkOffset = Mathf.Repeat(seat * 1.37f, 4.1f);
+            _blinkOffset = seat * 1.37f;
             foreach (var renderer in _stature.GetComponentsInChildren<Renderer>(true))
             {
                 renderer.gameObject.layer = CharacterLayer;
                 renderer.renderingLayerMask |= CharacterFillRenderingLayer;
-                if (renderer is SkinnedMeshRenderer skin && skin.sharedMesh)
-                {
-                    int blink = skin.sharedMesh.GetBlendShapeIndex("ShowcaseBlink");
-                    if (blink >= 0) _eyelids.Add((skin, blink));
-                }
                 var materials = renderer.sharedMaterials;
                 for (int slot = 0; slot < materials.Length; slot++)
                 {
@@ -467,10 +460,7 @@ namespace AnimeCS.Play
             if (_third != null && _third.activeInHierarchy)
             {
                 _rig.RestoreHitPose();
-                float blinkTime = Mathf.Repeat(Time.time + _blinkOffset, 4.1f);
-                float blink = blinkTime < .065f ? blinkTime / .065f : 1f - Mathf.InverseLerp(.095f, .235f, blinkTime);
-                foreach (var (skin, index) in _eyelids)
-                    skin.SetBlendShapeWeight(index, Mathf.SmoothStep(0, 100, blink));
+                _rig.Blink(_actionClock + _blinkOffset);
                 var basis=_third.transform;
                 _rig.RelaxStance(_stanceWeight, PhysicsFootSurface.Shared, _footFloorHeight);
                 _rig.Look(basis,_lookYaw,_lookPitch);

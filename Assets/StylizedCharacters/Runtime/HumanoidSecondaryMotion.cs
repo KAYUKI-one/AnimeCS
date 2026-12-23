@@ -36,6 +36,7 @@ namespace StylizedCharacters
         private Renderer[] _viewRenderers;
         private float _invisibleSeconds;
         private bool _resting;
+        private bool _halfRate;
         public int JointCount => _joints.Count;
 
         /// <summary>Presentation-only components suitable for an isolated imported visual.</summary>
@@ -726,14 +727,19 @@ namespace StylizedCharacters
                 if (skin && skin.isVisible) { visible = true; break; }
             _invisibleSeconds = visible ? 0f : _invisibleSeconds + elapsed;
             float distanceSq = (_viewCamera.position - transform.position).sqrMagnitude;
-            if (distanceSq > 24f * 24f || _invisibleSeconds > .75f) return 2;
-            return distanceSq >= 12f * 12f ? 1 : 0;
+            // Hysteresis avoids resetting a chain each time the viewer crosses a distance threshold.
+            float restDistance = _resting ? 22f : 24f;
+            if (distanceSq > restDistance * restDistance || _invisibleSeconds > .75f) return 2;
+            float halfRateDistance = _halfRate ? 11f : 12f;
+            _halfRate = distanceSq >= halfRateDistance * halfRateDistance;
+            return _halfRate ? 1 : 0;
         }
 
         private void OnEnable()
         {
             _invisibleSeconds = 0f;
             _resting = false;
+            _halfRate = false;
             ResetMotion();
         }
 

@@ -10,6 +10,18 @@ namespace AnimeCS.Play
     {
         internal const float OutlineScale = .20f;
         internal const int RayWarmupRenders = 4;
+        internal static void ConfigureContactShading(VolumeProfile profile)
+        {
+            if (!profile.TryGet<AmbientOcclusion>(out var ao)) ao = profile.Add<AmbientOcclusion>();
+            ao.enabled.Override(SystemInfo.supportsComputeShaders && UniversalRenderPipeline.asset &&
+                UniversalRenderPipeline.asset.mainLightShadowmapResolution >= 4096);
+            ao.rayTracing.Override(false);
+            ao.halfResolution.Override(true);
+            ao.radius.Override(.32f);
+            ao.intensity.Override(.52f);
+            ao.directLightingStrength.Override(.12f);
+        }
+
         internal static bool SupportsRayShadows => UniversalRenderPipeline.asset && UniversalRenderPipeline.asset.supportsRayTracing;
 
         internal static void ConfigureRayBias(VolumeProfile profile)

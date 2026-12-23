@@ -40,17 +40,31 @@ namespace AnimeCS.Play
             Nav(tabs,"inventory","库存",()=>Open("inventory"));
             Nav(tabs,"home","大厅",Close);
             Nav(tabs,"equipment","装备",()=>Open("equipment"));
-            Nav(tabs,"shop","商店",()=>Open("shop"));
             var dock = _screen.Q("dock");
-            Nav(dock,"world","世界",()=>Dialog("world"));
-            Nav(dock,"friends","好友",()=>Dialog("friends"));
-            Nav(dock,"tasks","任务",()=>Open("tasks"));
+            if (_localOnly)
+            {
+                SetVisible(_screen.Q(className:"home-manual"), false);
+                SetVisible(_screen.Q("chat-preview"), false);
+                SetVisible(_screen.Q("invite"), false);
+                _screen.Q<Label>("profile-name").text = "本地玩家";
+                _screen.Q<Label>("profile-level").text = "离线试玩";
+                _screen.Q<Image>("profile-icon").image = _catalog.Character.Icon;
+                _screen.Q<Button>("profile").clicked += () => Open("character");
+                Nav(dock, "config", "渲染查看", () => RenderReviewRequested?.Invoke());
+            }
+            else
+            {
+                Nav(tabs,"shop","商店",()=>Open("shop"));
+                Nav(dock,"world","世界",()=>Dialog("world"));
+                Nav(dock,"friends","好友",()=>Dialog("friends"));
+                Nav(dock,"tasks","任务",()=>Open("tasks"));
+                Nav(dock,"config","配置",()=>Dialog("config"));
+                _screen.Q<Button>("invite").clicked+=()=>Dialog("friends");
+                _screen.Q<Button>("profile").clicked+=()=>Dialog("profile");
+                _screen.Q<Button>("manual").clicked+=()=>Open("tasks");
+                _screen.Q<Button>("chat-preview").clicked+=()=>Dialog("world");
+            }
             Nav(dock,"settings","设置",()=>Open("settings"));
-            Nav(dock,"config","配置",()=>Dialog("config"));
-            _screen.Q<Button>("invite").clicked+=()=>Dialog("friends");
-            _screen.Q<Button>("profile").clicked+=()=>Dialog("profile");
-            _screen.Q<Button>("manual").clicked+=()=>Open("tasks");
-            _screen.Q<Button>("chat-preview").clicked+=()=>Dialog("world");
             _screen.Q<Button>("mode").clicked+=()=>Open("mode");
             _screen.Q<Button>("start").clicked+=StartGame;
             _screen.Q<Button>("close").clicked+=Back;
@@ -159,8 +173,8 @@ namespace AnimeCS.Play
 
         void StartGame()
         {
-            if (!_signedIn || _busy) return;
-            if (State.party is {Length:>1})
+            if (_busy || (!_localOnly && !_signedIn)) return;
+            if (State?.party is {Length:>1})
             {
                 if (!string.IsNullOrEmpty(State.battleId) && State.battleFinished)
                 {

@@ -11,7 +11,7 @@ namespace StylizedCharacters
         private static readonly int CachedHiddenLayerMask = LayerMask.GetMask(HiddenLayer);
         private readonly Camera _camera;
         private readonly RaycastHit[] _hits = new RaycastHit[16];
-        private float _yaw, _pitch, _distance;
+        private float _yaw, _pitch, _distance, _orbitClearance;
         private float _floor, _floorVelocity, _stance, _landing;
         private Vector3 _lastEye;
         private bool _hasEye, _wasGrounded;
@@ -28,16 +28,23 @@ namespace StylizedCharacters
             _yaw = facing + 26f;
             _pitch = 13f;
             _distance = 2.7f;
+            _orbitClearance = _distance;
         }
 
         public void Orbit(Vector2 lookDegrees, float wheelSteps)
         {
             _yaw = Mathf.Repeat(_yaw + lookDegrees.x, 360);
             _pitch = Mathf.Clamp(_pitch - lookDegrees.y, -35, 73);
-            _distance = Mathf.Clamp(_distance * Mathf.Pow(.77f, wheelSteps), .60f, 6.5f);
+            float target = Mathf.Clamp(_distance * Mathf.Pow(.77f, wheelSteps), .60f, 6.5f);
+            if (_orbitClearance >= _distance - .001f) _orbitClearance = target;
+            _distance = target;
         }
 
-        public void ResetEye() => _hasEye = false;
+        public void ResetEye()
+        {
+            _hasEye = false;
+            _orbitClearance = _distance;
+        }
 
         public Vector3 SmoothEye(Vector3 eye, float feet, bool grounded, float dt)
         {
@@ -82,8 +89,13 @@ namespace StylizedCharacters
                 var focus = eye - Vector3.up * .43f;
                 var rotation = Quaternion.Euler(_pitch, _yaw, 0);
                 var direction = rotation * Vector3.back;
-                float range = ClearDistance(focus, direction, _distance, .11f, actor);
-                _camera.transform.SetPositionAndRotation(focus + direction * range, rotation);
+                float halfHeight = NearClip * Mathf.Tan(_camera.fieldOfView * Mathf.Deg2Rad * .5f);
+                float radius = Mathf.Max(.11f, halfHeight * Mathf.Sqrt(1f + _camera.aspect * _camera.aspect) + .01f);
+                float range = ClearDistance(focus, direction, _distance, radius, actor);
+                // Pull in immediately at a wall, then ease out when its edge leaves the camera path.
+                _orbitClearance = Mathf.Min(range, Mathf.Lerp(_orbitClearance, range,
+                    1f - Mathf.Exp(-15f * Time.unscaledDeltaTime)));
+                _camera.transform.SetPositionAndRotation(focus + direction * _orbitClearance, rotation);
                 return;
             }
             _camera.transform.SetPositionAndRotation(eye, Quaternion.Euler(-pitch, yaw, 0) * Quaternion.Euler(gaitAngles));
